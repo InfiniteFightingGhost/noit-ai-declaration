@@ -595,11 +595,11 @@ async function scanPublicDirectory(
 ): Promise<{ problems: string[]; files: number; missing: boolean; unreadable: boolean }> {
   const state = await directoryState(dir)
   if (state === "missing") {
-    return { problems: [`public directory missing: ${dir}`], files: 0, missing: true, unreadable: false }
+    return { problems: [`публичната директория липсва: ${dir}`], files: 0, missing: true, unreadable: false }
   }
   if (state === "unreadable") {
     return {
-      problems: [`public directory unreadable: ${dir}`],
+      problems: [`публичната директория не може да се прочете: ${dir}`],
       files: 0,
       missing: false,
       unreadable: true,
@@ -609,12 +609,12 @@ async function scanPublicDirectory(
   const problems: string[] = []
   let files = 0
   const collected = await collectFiles(dir)
-  for (const error of collected.errors) problems.push(`public directory: ${error}`)
+  for (const error of collected.errors) problems.push(`публичната директория: ${error}`)
   for (const file of collected.files) {
     files += 1
     const text = await readText(file)
     if (text === undefined) {
-      problems.push(`${toRelative(dir, file)}: cannot read`)
+      problems.push(`${toRelative(dir, file)}: не може да се прочете`)
       continue
     }
     for (const field of scanPersonalText(text, values)) {
@@ -651,7 +651,7 @@ export async function runCheck(
     for (const document of requiredDocuments) {
       if (document.text === undefined) mainFormProblems.push(`${document.name}: липсва`)
       else if (isPlaceholderDocument(document.text)) {
-        mainFormProblems.push(`${document.name}: placeholder без съдържание`)
+        mainFormProblems.push(`${document.name}: само шаблонен текст`)
       }
     }
     const recordsPresent = await recordFilesIn(base)
@@ -672,7 +672,7 @@ export async function runCheck(
       const text = await readText(path.join(base, name))
       if (text === undefined) mainFormProblems.push(`${name}: не може да се прочете`)
       else if (isPlaceholderDocument(text)) {
-        mainFormProblems.push(`${name}: placeholder без съдържание`)
+        mainFormProblems.push(`${name}: само шаблонен текст`)
       }
     }
   }
@@ -684,7 +684,7 @@ export async function runCheck(
     detail:
       mainFormProblems.length === 0
         ? needsAbc
-          ? "declaration.md, karta-A01.md, records-B*.md и section-V.md са налични и не са празни placeholder документи."
+          ? "declaration.md, karta-A01.md, records-B*.md и section-V.md са налични и не са празни шаблонни документи."
           : "Няма отметната област „Да“ и няма сесии; A/B/C не се изискват."
         : `Липсващи или празни документи: ${mainFormProblems.join("; ")}.`,
   })
@@ -721,7 +721,7 @@ export async function runCheck(
         ? kartaFiles.length === 0
           ? "Няма karta-A*.md; при липса на сесии и без отметната област „Да“ не се изисква."
           : `Всички задължителни полета в ${kartaFiles.join(", ")} са попълнени.`
-        : `Празни или placeholder полета („файл: поле“): ${kartaProblems.join("; ")}.`,
+        : `Празни или шаблонни полета („файл: поле“): ${kartaProblems.join("; ")}.`,
   })
 
   const recordProblems: string[] = []
@@ -796,23 +796,23 @@ export async function runCheck(
       const normalized = normalizeListedPath(value)
       const resolved = path.resolve(base, normalized)
       if (!isWithin(base, resolved)) {
-        sectionProblems.push(`section-V.md: ${value} (извън export директорията)`)
+        sectionProblems.push(`section-V.md: ${value} (извън директорията за експорт)`)
         continue
       }
       if (!(await exists(resolved))) {
-        sectionProblems.push(`section-V.md: ${value} (липсва спрямо export директорията)`)
+        sectionProblems.push(`section-V.md: ${value} (липсва спрямо директорията за експорт)`)
       }
     }
   }
   items.push({
     id: "section-c",
-    title: "Раздел В: относителни пътища в section-V.md",
+    title: "Раздел В: относителни пътища в Раздел V",
     passed: sectionProblems.length === 0,
     required: true,
     detail:
       sectionProblems.length === 0
         ? pathTable.present && pathTable.paths.length > 0
-          ? `Всички ${pathTable.paths.length} пътя от section-V.md са валидни спрямо export директорията.`
+          ? `Всички ${pathTable.paths.length} пътя от Раздел V са валидни спрямо директорията за експорт.`
           : "Няма таблица с относителни пътища; при липса на сесии не се изисква."
         : `Счупени препратки: ${sectionProblems.join("; ")}.`,
   })
@@ -922,7 +922,7 @@ export async function runCheck(
   }
   items.push({
     id: "manifest",
-    title: "Manifest: пълен и съответстващ на диска",
+    title: "Опис на файловете: пълен и съответстващ на диска",
     passed: manifestProblems.length === 0,
     required: true,
     detail:
@@ -975,7 +975,7 @@ export async function runCheck(
   }
   const duplicateSeen = new Map<string, number>()
   participants.forEach((participant, index) => {
-    const label = `participant #${index + 1}`
+    const label = `участник #${index + 1}`
     if (participant === null || typeof participant !== "object") {
       participantProblems.push(`${label}: невалиден запис`)
       return
@@ -1005,7 +1005,7 @@ export async function runCheck(
       const key = `${trimmedName}\u0000${trimmedEgn}`
       const previous = duplicateSeen.get(key)
       if (previous !== undefined) {
-        participantProblems.push(`${label}: duplicate of participant #${previous + 1} (name+EGN)`)
+        participantProblems.push(`${label}: дубликат на участник #${previous + 1} (name+EGN)`)
       } else {
         duplicateSeen.set(key, index)
       }
@@ -1078,7 +1078,7 @@ export async function runCheck(
     "",
     "## Забележка",
     "",
-    "- Политика: консервативна — фалшив FAIL е приемлив, фалшив PASS не е.",
+    "- Политика: консервативна — фалшив НЕИЗДЪРЖАН е приемлив, фалшив ИЗДЪРЖАН не е.",
     strict
       ? "- Стриктният режим променя само формулировката, не резултата."
       : "- Обикновеният режим не разрешава пропускане на проверки.",
@@ -1092,6 +1092,6 @@ export async function runCheck(
     items,
     failedRequired,
     file: path.join(base, "checklist.md"),
-    message: `Check (${config.project.name}): ${passed ? "OK" : `${failedRequired} failures`} in checklist.md.`,
+    message: `Проверка (${config.project.name}): ${passed ? "УСПЕХ" : `${failedRequired} неуспешни точки`} в checklist.md.`,
   }
 }

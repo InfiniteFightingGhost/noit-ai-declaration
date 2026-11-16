@@ -48,6 +48,13 @@ export function nextRecordId(records: RecordEntry[]): string {
   return `B${String(records.length + 2).padStart(2, "0")}`
 }
 
+function statusLabel(status: unknown): string {
+  if (status === "pending") return "чакащ"
+  if (status === "completed") return "завършен"
+  if (status === "error") return "грешка"
+  return "?"
+}
+
 interface ManualRecordPlan {
   id: string
   order: number
@@ -183,7 +190,7 @@ function toolInputs(messages: unknown[]): { name: string; input: unknown }[] {
       const piece = part as { type?: string; name?: string; tool?: string; state?: { input?: unknown }; input?: unknown }
       if (piece?.type === "tool") {
         out.push({
-          name: piece.name ?? piece.tool ?? "tool",
+          name: piece.name ?? piece.tool ?? "инструмент",
           input: piece.state?.input ?? piece.input ?? {},
         })
       }
@@ -231,7 +238,7 @@ async function generateRequests(
   dir: string,
   config: NoitConfig,
 ): Promise<void> {
-  const lines = [header("Заявки към AI (requests)", config)]
+  const lines = [header("Заявки към ИИ", config)]
   for (const session of sessions) {
     const texts = userTexts(session.messages)
     lines.push(`## ${session.title} (${session.id})`, "", `- ${link(session.id)}`, "")
@@ -254,7 +261,7 @@ async function generateOutputs(
   dir: string,
   config: NoitConfig,
 ): Promise<void> {
-  const lines = [header("Отговори от AI (outputs)", config)]
+  const lines = [header("Отговори от ИИ", config)]
   for (const session of sessions) {
     const texts = assistantTexts(session.messages)
     lines.push(`## ${session.title} (${session.id})`, "", `- ${link(session.id)}`, "")
@@ -276,13 +283,13 @@ async function generateInputs(
   dir: string,
   config: NoitConfig,
 ): Promise<void> {
-  const lines = [header("Входни данни и извиквания на инструменти (inputs)", config)]
+  const lines = [header("Входни данни и извиквания на инструменти", config)]
   const logged = log.filter((entry) => entry.type === "tool")
   if (logged.length > 0) {
     lines.push("## Дневник на инструментите", "")
     for (const entry of logged) {
       const detail = truncate(JSON.stringify(entry.input ?? {}), MAX_SNIPPET)
-      lines.push(`- [${entry.status ?? "?"}] ${entry.tool ?? "tool"} (${entry.sessionID ?? "?"}): ${detail}`)
+      lines.push(`- [${statusLabel(entry.status)}] ${entry.tool ?? "инструмент"} (${entry.sessionID ?? "?"}): ${detail}`)
     }
     lines.push("")
   }
@@ -308,7 +315,7 @@ async function generateChanges(
   dir: string,
   config: NoitConfig,
 ): Promise<void> {
-  const lines = [header("Собствени промени (changes)", config)]
+  const lines = [header("Собствени промени", config)]
   let diffText = ""
   try {
     const output = (await ctx.vcs.diff({ mode: "working", context: 3 })) as unknown as {
@@ -341,7 +348,7 @@ async function generateTests(
     return name.includes("test") || name.includes("pytest") || name.includes("jest") || name.includes("vitest")
   })
   const lines = [
-    header("Тестове и ограничения (tests)", config),
+    header("Тестове и ограничения", config),
     "## Изпълнени проверки",
     "",
   ]
@@ -349,7 +356,7 @@ async function generateTests(
     lines.push(`- ${UNKNOWN}: не са открити автоматично разпознати тестови изпълнения.`, "")
   } else {
     for (const call of testCalls) {
-      lines.push(`- [${call.status ?? "?"}] ${truncate(JSON.stringify(call.input ?? {}), MAX_SNIPPET)}`)
+      lines.push(`- [${statusLabel(call.status)}] ${truncate(JSON.stringify(call.input ?? {}), MAX_SNIPPET)}`)
     }
     lines.push("")
   }
@@ -695,7 +702,7 @@ function generateSectionV(
   rows.push({ path: "checklist.md", description: "Контролен списък" })
 
   const lines = [
-    header("Раздел V (section-V)", config),
+    header("Раздел V", config),
     "## V. Опис на доказателствата",
     "",
     "| Път | Съдържание |",
@@ -985,7 +992,7 @@ function sessionToolCalls(messages: unknown[]): ToolCallInfo[] {
           ? (state.metadata as Record<string, unknown>)
           : {}
       out.push({
-        name: piece.name ?? piece.tool ?? "tool",
+        name: piece.name ?? piece.tool ?? "инструмент",
         input,
         status: typeof state.status === "string" ? state.status : undefined,
         output: contentText(state.content),
@@ -1186,7 +1193,7 @@ function callCommand(call: ToolCallInfo): string | undefined {
 function callOutcome(call: ToolCallInfo): string {
   if (call.exitCode !== undefined && call.exitCode !== 0) {
     const detail = call.output ? pickOutcomeLine(call.output) : call.status ?? "грешка"
-    return `exit ${call.exitCode}: ${detail}`
+    return `изходен код ${call.exitCode}: ${detail}`
   }
   if (call.output) {
     const line = pickOutcomeLine(call.output)
@@ -1212,7 +1219,7 @@ function groupLog(log: LogEntry[], scopedIDs?: Set<string>): LogGroup[] {
   for (const entry of log) {
     if (entry.type !== "tool") continue
     if (scopedIDs && entry.sessionID && !scopedIDs.has(entry.sessionID)) continue
-    const tool = entry.tool ?? "tool"
+    const tool = entry.tool ?? "инструмент"
     const key = `${entry.sessionID ?? "-"}|${tool}`
     let group = map.get(key)
     if (group === undefined) {
@@ -1413,7 +1420,7 @@ function globalCoverage(plans: RecordPlan[], sessions: RawSession[], log: LogEnt
   const uncovered = sessions.filter((session) => !covered.has(session.id)).map((session) => session.id)
   const logCalls = mergeGroups(groupLog(log)).reduce((sum, group) => sum + group.count, 0)
   const status = uncovered.length === 0 ? "пълно покритие" : `непокрити: ${uncovered.join(", ")}`
-  return `Общо в дневници B: ${covered.size} сесии / ${prompts} заявки / ${calls} tool извиквания (сесии) + ${logCalls} ai-log извиквания — ${status}.`
+  return `Общо в дневници B: ${covered.size} сесии / ${prompts} заявки / ${calls} извиквания на инструменти (сесии) + ${logCalls} извиквания от ai-log — ${status}.`
 }
 
 function buildAggregateRecord(
@@ -1445,7 +1452,7 @@ function buildAggregateRecord(
   lines.push("## Входни данни")
   lines.push(`- Период: ${periodText(digests)}.`)
   lines.push(
-    `- Заявки: ${promptTotal}; tool извиквания: ${callTotal}${callText.length > 0 ? ` (${callText})` : ""} + ${logEntries} ai-log записа.`,
+    `- Заявки: ${promptTotal}; извиквания на инструменти: ${callTotal}${callText.length > 0 ? ` (${callText})` : ""} + ${logEntries} записа от ai-log.`,
   )
   for (const topic of topics) {
     lines.push(`- Тема „${topic.label}“ (${topic.digests.length} сесии): ${promptEssences(topic.digests)}.`)
@@ -1488,13 +1495,13 @@ function buildAggregateRecord(
     groups.length > 0
       ? ` → ${groups.reduce((sum, group) => sum + group.count, 0)} извиквания (${groups
           .map((group) => `${group.tool} ×${group.count}`)
-          .join(", ")}; pending/completed слети)`
+          .join(", ")}; чакащи/завършени слети)`
       : ""
   lines.push(
-    `- Заявки: ${promptTotal}; tool: сесии ${callTotal}${logEntries > 0 ? `, ai-log ${logEntries} записа${logDetail}` : ""}.`,
+    `- Заявки: ${promptTotal}; инструменти: сесии ${callTotal}${logEntries > 0 ? `, ${logEntries} записа от ai-log${logDetail}` : ""}.`,
   )
   if (setupEntries > 0) {
-    lines.push(`- Служебни log записи „setup“: ${setupEntries} — без решение, извън дневника.`)
+    lines.push(`- Служебни записи „setup“: ${setupEntries} — без решение, извън дневника.`)
   }
   const separate = plans.filter((candidate) => !candidate.aggregate)
   if (separate.length > 0) {
@@ -1545,9 +1552,9 @@ function buildTaskRecord(
   lines.push("")
   lines.push("## Входни данни")
   lines.push(
-    `- Период: ${periodText(digests)}; заявки: ${promptTotal}; tool извиквания: ${callTotal}${
+    `- Период: ${periodText(digests)}; заявки: ${promptTotal}; извиквания на инструменти: ${callTotal}${
       callText.length > 0 ? ` (${callText})` : ""
-    }${logEntries > 0 ? ` + ${logEntries} ai-log записа` : ""}.`,
+    }${logEntries > 0 ? ` + ${logEntries} записа от ai-log` : ""}.`,
   )
   lines.push(...artifactsLine(digests, digests.flatMap((digest) => digest.prompts).join(" ")))
   for (const digest of digests) lines.push(`- ${digest.id} — ${link(digest.id)}.`)
@@ -1555,7 +1562,7 @@ function buildTaskRecord(
   lines.push("## Резултати")
   const results = replyLines(digests.flatMap((digest) => digest.replies))
   if (results.length === 0) {
-    lines.push("- Няма текстов отговор от AI в сесията.")
+    lines.push("- Няма текстов отговор от ИИ в сесията.")
   } else {
     for (const result of results) lines.push(`- ${result}`)
   }
@@ -1596,13 +1603,13 @@ function buildTaskRecord(
   lines.push("")
   lines.push("## Покритие")
   lines.push(
-    `- Сесии (${digests.length}): ${digests.map((digest) => digest.id).join(", ")}; заявки: ${promptTotal}; tool извиквания: ${callTotal}${
+    `- Сесии (${digests.length}): ${digests.map((digest) => digest.id).join(", ")}; заявки: ${promptTotal}; извиквания на инструменти: ${callTotal}${
       callText.length > 0 ? ` (${callText})` : ""
     }.`,
   )
   if (logEntries > 0) {
     lines.push(
-      `- ai-log: ${logEntries} записа → ${groups
+      `- записи от ai-log: ${logEntries} → ${groups
         .reduce((sum, group) => sum + group.count, 0)} извиквания (${groups
         .map((group) => `${group.tool} ×${group.count}`)
         .join(", ")}).`,
@@ -1939,7 +1946,7 @@ export async function runExport(
   if (!(await pathExists(checklistFile))) {
     await fs.writeFile(
       checklistFile,
-      "# Контролен списък (checklist)\n\n- Този файл се презаписва от проверката при експорт.\n",
+      "# Контролен списък\n\n- Този файл се презаписва от проверката при експорт.\n",
       "utf8",
     )
   }
@@ -1999,7 +2006,7 @@ export async function runExport(
     files: [...manifest.files.map((f) => f.path), "manifest.json"],
     redactions: collector.total(),
     message:
-      `Export: ${sessions.length} сесии, ${manifest.files.length + 1} файла, ` +
+      `Експорт: ${sessions.length} сесии, ${manifest.files.length + 1} файла, ` +
       `${collector.total()} редакции в ${base}${publicNote}.`,
   }
 }

@@ -136,7 +136,7 @@ function toolResult(content: string): { content: string } {
 
 function errorResult(error: unknown): { content: string } {
   const message = error instanceof Error ? error.message : String(error)
-  return { content: `NOIT error: ${message}` }
+  return { content: `Грешка в NOIT: ${message}` }
 }
 
 export default Plugin.define({
@@ -356,7 +356,7 @@ export default Plugin.define({
           try {
             const current = await loadConfig(ctx)
             const result = await runCheck(ctx, current, { strict: Boolean((raw as { strict?: boolean })?.strict) })
-            const lines = result.items.map((item) => `${item.passed ? "OK" : "FAIL"} ${item.title}: ${item.detail}`)
+            const lines = result.items.map((item) => `${item.passed ? "УСПЕХ" : "НЕУСПЕХ"} ${item.title}: ${item.detail}`)
             return toolResult([result.message, ...lines].join("\n"))
           } catch (error) {
             return errorResult(error)
@@ -437,14 +437,14 @@ export default Plugin.define({
             const records = await readRecords(ctx)
             const lines = [
               `Проект: ${current.project.name} (${current.project.directory})`,
-              `Project ID: ${current.backfill.projectId ?? UNKNOWN}`,
-              `Backfill scope: ${current.backfill.scope}, source: ${backfill?.source ?? UNKNOWN}`,
+              `ID на проекта: ${current.backfill.projectId ?? UNKNOWN}`,
+              `Обхват на backfill: ${current.backfill.scope}, източник: ${backfill?.source ?? UNKNOWN}`,
               `opencode: ${current.environment.opencodeVersion}, плъгин: ${current.environment.plugin}@${current.environment.pluginVersion}`,
               `Backfill: installedAt=${backfill?.installedAt ?? UNKNOWN}, lastBackfill=${backfill?.lastBackfill ?? UNKNOWN}, imported=${backfill?.imported.length ?? 0}`,
               `Сесии в .noit/raw/sessions: ${sessions}`,
-              `Записи в ai-log: ${log.length}`,
-              `Записи (records): ${records.length}`,
-              `Export директория: ${exportDir(ctx)}`,
+              `Записи в дневника: ${log.length}`,
+              `Записи (дневници): ${records.length}`,
+              `Директория за експорт: ${exportDir(ctx)}`,
             ]
             return toolResult(lines.join("\n"))
           } catch (error) {

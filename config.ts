@@ -143,7 +143,7 @@ export function defaultConfig(ctx: PluginContext): NoitConfig {
     participants: [],
     export: {
       records: [
-        { id: "B01", title: "Общ дневник на AI сесиите", task: UNKNOWN, sessionIDs: [] },
+        { id: "B01", title: "Общ дневник на ИИ сесиите", task: UNKNOWN, sessionIDs: [] },
       ],
       includeKarta: true,
       includeDeclaration: true,
