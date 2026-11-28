@@ -1,6 +1,6 @@
 # noit.ai-declaration
 
-Standalone repository for the project-scoped [opencode](https://opencode.ai) plugin **noit.ai-declaration** (npm package name `noit-ai-declaration`). It generates the Bulgarian НОИТ declaration **«ДЕКЛАРАЦИЯ за използване на средства с изкуствен интелект (ИИ)» (Приложение 5)** from your real opencode session logs. It imports the host project's sessions from the opencode database, captures prompts and tool calls live while opencode runs, and exports a redacted Markdown package into `.noit/export/AI/`: the main declaration form (three Yes/No areas — only area 1 «Разработване на проекта — идеи, код, данни, визуални и други материали» is auto-ticked when sessions exist), Section A (`karta-A01.md`, plus one `karta-A<id>.md` per tool declared in `export.tools` — or a generic `karta-A02.md` when none are), Section B (`records-B01.md` aggregate, `records-B02.md`… per substantial task, and one `records-B<id>.md` per manual record), Section C / Раздел V (`section-V.md`, the relative-path evidence table), plus `declaration.md`, `checklist.md`, `manifest.json` and `redaction-report.json`. With `export.public: true` it also mirrors a PII-stripped copy into `.noit/public/`. A conservative 10-item checker validates completeness. All capture data stays local — the plugin makes no network calls.
+Standalone repository for the project-scoped [opencode](https://opencode.ai) plugin **noit.ai-declaration** (npm package name `noit-ai-declaration`). It generates the Bulgarian НОИТ declaration **«ДЕКЛАРАЦИЯ за използване на средства с изкуствен интелект (ИИ)» (Приложение 5)** from your real opencode session logs. It imports the host project's sessions from the opencode database, captures prompts and tool calls live while opencode runs, and exports a redacted Markdown package into `.noit/export/AI/`: the official Приложение 5 form (preamble with ЕГН, the three-area table, the seven declarations as one paragraph, and the `Име на участника | Дата | Подпис` table — only area 1 is auto-ticked when sessions exist), Section A (`karta-A01.md`, plus one `karta-A<id>.md` per tool declared in `export.tools` — or a generic `karta-A02.md` when none are), Section B (`records-B01.md` aggregate, `records-B02.md`… per substantial task, and one `records-B<id>.md` per manual record), Section C / Раздел В (`section-V.md`, the В01–В06 evidence inventory), plus `declaration.md`, `checklist.md`, `manifest.json` and `redaction-report.json`. With `export.public: true` it also mirrors a PII-stripped copy into `.noit/public/`. A conservative 10-item checker validates completeness. All capture data stays local — the plugin makes no network calls.
 
 AI use outside opencode (browser ChatGPT, Copilot in the IDE, etc.) cannot be captured automatically: declare those tools in `export.tools` (which generates the Section A card skeletons) and use manual `/noit-record` records for their Section B entries.
 
@@ -181,7 +181,7 @@ Use this when you prefer the plugin source to live inside your project. The repo
     records-B01.md          # Section B — aggregate record of routine sessions
     records-B02.md …        # Section B — one record per substantial session or manual record
     declaration.md          # main form + declarations + signatures
-    section-V.md            # Section C / Раздел V — relative-path evidence table
+    section-V.md            # Section C / Раздел В — В01–В06 evidence inventory (stable file name)
     checklist.md            # checker output (rewritten by every check)
     manifest.json           # all export files except itself, with size and sha256
     redaction-report.json   # what the redactor found and replaced
@@ -287,9 +287,9 @@ Tools are registered in the `noit` namespace (effective names use `_`, e.g. `noi
 Ten required checks, all conservative (a false FAIL is acceptable, a false PASS is not):
 
 - `main-form` — `declaration.md`, `karta-A01.md`, the `records-B*.md` files and `section-V.md` exist and are not empty placeholders (only when a "Да" area is ticked or sessions exist).
-- `section-a` — every mandatory karta field is filled. `karta-A01.md` gets the full field set; additional `karta-A<id>.md` cards only need «Име на инструмента» and «Идентификатор в декларацията».
-- `section-b` — every record has Задача / Входни данни / Резултати / Стъпки за възпроизвеждане and a session reference or the `ръчен запис` marker.
-- `section-c` — every path listed in `section-V.md` resolves inside the export directory.
+- `section-a` — every karta card follows the official 1/2/3 structure, carries every official field label, keeps the «no passwords/API keys» note, and keeps «Наименование на инструмента и доставчик» plus «Свързани записи за използване» filled.
+- `section-b` — every record has the official subsections (Задача и входни материали / Резултат и собствен принос / Стъпки за възпроизвеждане), the eight official field labels, the steps table, a session reference or the `ръчен запис` marker, and only in-package references.
+- `section-c` — `section-V.md` is titled «Раздел В», carries the В01–В06 inventory header, «Правила за попълване» and «Проверка преди предаване», and every listed path resolves inside the export directory.
 - `evidence` — `requests/`, `outputs/`, `inputs/` non-empty; `changes/`, `tests/` present or explicitly marked «не е приложимо».
 - `manifest` — `manifest.json` lists exactly the files on disk.
 - `manual-fields` — every `manual.*` key in the merged configuration is filled (the same placeholder rules as above).
@@ -343,10 +343,10 @@ Ten required checks, all conservative (a false FAIL is acceptable, a false PASS 
 - Only runs when `export.public` is true. It means the public copy is missing, unreadable, or still contains a configured personal value or an EGN-shaped number — re-run `/noit-export` to rebuild the mirror, then review `.noit/public/` by hand before committing.
 
 **The checker fails on Section A (`karta-A01.md`).**
-- `Дата на инсталиране/достъп`, `Подпис` and `Дата` are always manual. If there are no sessions, `Модели…` and `Агенти…` also stay as `«попълнете ръчно»`. Fill them in the file, then re-run `/noit-check`.
+- Official bracketed hints and `«попълнете ръчно»` mark fields that only the participant can fill (e.g. `Адрес или приложение`, `Начин на използване`). Fill them in the file, then re-run `/noit-check`.
 
-**The checker fails on Section C (`section-V.md`).**
-- Every path in the table must exist relative to `.noit/export/AI/`. Do not hand-edit the path rows; re-run `/noit-export` to rebuild them.
+**The checker fails on Section C (`section-V.md`, visible heading «Раздел В»).**
+- Every path in the В01–В06 inventory must exist relative to `.noit/export/AI/`, including the full `requests/`, `outputs/` and `inputs/` records. Do not hand-edit the path rows; re-run `/noit-export` to rebuild them.
 
 **A session is missing.**
 - If the session is not strictly scoped (different directory or unknown `project_id`) or the database is unavailable, neither capture nor backfill will import it. As a workaround, drop a session dump as `.noit/raw/sessions/<id>.json` (a `.jsonl` next to it is optional) — the exporter reads every `.json` in that folder (except `index.json`) and re-redacts the content on export — then review it manually and re-run export. Such a manual dump is not added to `state.imported`.

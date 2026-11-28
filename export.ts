@@ -24,6 +24,34 @@ import {
   recordsFile,
 } from "./config.ts"
 import { makeCollector, redact, type RedactionCollector } from "./redact.ts"
+import {
+  APPENDIX,
+  AREA_HEADING,
+  AREA_ROWS,
+  DECLARATION_FOOTNOTE,
+  DECLARATION_TITLE,
+  DECLARATIONS_PARAGRAPH,
+  ROLE_OPTIONS,
+  SECTION_A_GROUPS,
+  SECTION_A_HINTS,
+  SECTION_A_INTRO,
+  SECTION_A_NOTE,
+  SECTION_A_TITLE,
+  SECTION_B_FIELDS,
+  SECTION_B_GROUPS,
+  SECTION_B_INTRO,
+  SECTION_B_REPRO_NOTE,
+  SECTION_B_STEPS_HEADER,
+  SECTION_B_STEPS_INTRO,
+  SECTION_B_TITLE,
+  SECTION_V_CHECKLIST,
+  SECTION_V_FILL_RULES,
+  SECTION_V_INTRO,
+  SECTION_V_PATHS_NOTE,
+  SECTION_V_TABLE_HEADER,
+  SECTION_V_TITLE,
+  SIGN_HEADER,
+} from "./form.ts"
 
 const MAX_SNIPPET = 700
 
@@ -211,12 +239,58 @@ async function writeRedacted(
   written.push(file)
 }
 
-function appendixLink(id: string): string {
-  return `../../../raw/sessions/${id}.jsonl`
+const MANUAL = "«попълнете ръчно»"
+
+const DOTS = {
+  name: "……………………………………………………………",
+  egn: "………………",
+  klass: "………",
+  school: "………………………………………………………………………",
+  city: ".………………………………",
+  project: "…………",
+  sign: "……………………",
+} as const
+
+/** Official forms use Cyrillic А/Б for card and record ids; files stay ASCII. */
+function displayId(id: string): string {
+  return id.replace(/^B/, "Б").replace(/^A/, "А")
 }
 
-function link(id: string): string {
-  return `[пълен запис](${appendixLink(id)})`
+function cardNumber(id: string): string {
+  const digits = id.replace(/^A/i, "").replace(/\D/g, "")
+  return digits.length > 0 ? String(Number.parseInt(digits, 10)) : "1"
+}
+
+function textValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || isUnknown(trimmed)) return undefined
+  return trimmed
+}
+
+function knownText(value: unknown, fallback: string): string {
+  return textValue(value) ?? fallback
+}
+
+function participantNames(config: NoitConfig): string {
+  const names = (config.participants ?? [])
+    .map((participant) => textValue(participant?.name))
+    .filter((value): value is string => value !== undefined)
+  if (names.length > 0) return names.join(", ")
+  return textValue(config.manual.participants) ?? textValue(config.manual.author) ?? MANUAL
+}
+
+function recordsValue(recordIds: string[]): string {
+  const ids = recordIds.filter((id) => typeof id === "string" && id.trim().length > 0)
+  return ids.length > 0 ? ids.map(displayId).join(", ") : SECTION_A_HINTS.records
+}
+
+function escapeCell(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ")
+}
+
+function fenced(text: string): string {
+  return ["````", text.replace(/\r\n/g, "\n"), "````"].join("\n")
 }
 
 function header(title: string, config: NoitConfig): string {
@@ -231,81 +305,148 @@ function header(title: string, config: NoitConfig): string {
   ].join("\n")
 }
 
-async function generateRequests(
-  sessions: RawSession[],
-  collector: RedactionCollector,
-  written: string[],
-  dir: string,
-  config: NoitConfig,
-): Promise<void> {
-  const lines = [header("Заявки към ИИ", config)]
+interface EvidenceTarget {
+  id: string
+  sessions: RawSession[]
+}
+
+function sessionHeading(session: RawSession): string {
+  return `## Сесия ${session.id} — ${session.title ?? UNKNOWN}`
+}
+
+function requestsDocument(id: string, sessions: RawSession[], config: NoitConfig): string {
+  const lines = [header(`Заявки — запис ${displayId(id)}`, config)]
+  if (sessions.length === 0) {
+    lines.push(`- ${NOT_APPLICABLE}: няма внесени сесии за този запис.`, "")
+    return lines.join("\n")
+  }
   for (const session of sessions) {
     const texts = userTexts(session.messages)
-    lines.push(`## ${session.title} (${session.id})`, "", `- ${link(session.id)}`, "")
+    lines.push(sessionHeading(session), "")
     if (texts.length === 0) {
       lines.push(`- ${NOT_APPLICABLE}: няма записани потребителски заявки.`, "")
       continue
     }
     texts.forEach((text, index) => {
-      lines.push(`${index + 1}. ${truncate(text, MAX_SNIPPET)}`)
+      lines.push(`### Заявка ${index + 1}`, "", text.replace(/\r\n/g, "\n").trim(), "")
     })
-    lines.push("")
   }
-  await writeRedacted(collector, path.join(dir, "index.md"), lines.join("\n"), written)
+  return lines.join("\n")
 }
 
-async function generateOutputs(
-  sessions: RawSession[],
-  collector: RedactionCollector,
-  written: string[],
-  dir: string,
-  config: NoitConfig,
-): Promise<void> {
-  const lines = [header("Отговори от ИИ", config)]
+function outputsDocument(id: string, sessions: RawSession[], config: NoitConfig): string {
+  const lines = [header(`Отговори — запис ${displayId(id)}`, config)]
+  if (sessions.length === 0) {
+    lines.push(`- ${NOT_APPLICABLE}: няма внесени сесии за този запис.`, "")
+    return lines.join("\n")
+  }
   for (const session of sessions) {
     const texts = assistantTexts(session.messages)
-    lines.push(`## ${session.title} (${session.id})`, "", `- ${link(session.id)}`, "")
+    lines.push(sessionHeading(session), "")
     if (texts.length === 0) {
       lines.push(`- ${NOT_APPLICABLE}: няма записани отговори.`, "")
       continue
     }
-    for (const text of texts) lines.push(`- ${truncate(text, MAX_SNIPPET)}`)
-    lines.push("")
+    texts.forEach((text, index) => {
+      lines.push(`### Отговор ${index + 1}`, "", text.replace(/\r\n/g, "\n").trim(), "")
+    })
   }
-  await writeRedacted(collector, path.join(dir, "index.md"), lines.join("\n"), written)
+  return lines.join("\n")
 }
 
-async function generateInputs(
+function inputsDocument(
+  id: string,
   sessions: RawSession[],
+  log: LogEntry[],
+  config: NoitConfig,
+): string {
+  const lines = [header(`Входни данни и извиквания на инструменти — запис ${displayId(id)}`, config)]
+  if (sessions.length === 0) {
+    lines.push(`- ${NOT_APPLICABLE}: няма внесени сесии за този запис.`, "")
+    return lines.join("\n")
+  }
+  for (const session of sessions) {
+    lines.push(sessionHeading(session), "")
+    const calls = sessionToolCalls(session.messages)
+    if (calls.length === 0) {
+      lines.push(`- ${NOT_APPLICABLE}: няма записани инструменти.`, "")
+    }
+    calls.forEach((call, index) => {
+      lines.push(`### ${index + 1}. ${call.name}`, "")
+      lines.push("Вход:", "", fenced(JSON.stringify(call.input ?? {}, null, 2)), "")
+      if (call.output !== undefined && call.output.length > 0) {
+        lines.push("Резултат:", "", fenced(call.output.replace(/\r\n/g, "\n")), "")
+      }
+    })
+    const logged = log.filter((entry) => entry.type === "tool" && entry.sessionID === session.id)
+    if (logged.length > 0) {
+      lines.push("### Дневник на инструментите (ai-log)", "")
+      for (const entry of logged) {
+        const state = statusLabel(entry.status)
+        const payload = {
+          tool: entry.tool ?? "инструмент",
+          status: state,
+          input: entry.input ?? {},
+          result: entry.result ?? null,
+          error: entry.error ?? null,
+        }
+        lines.push(`#### ${entry.tool ?? "инструмент"} (${state})`, "", fenced(JSON.stringify(payload, null, 2)), "")
+      }
+    }
+    lines.push("")
+  }
+  return lines.join("\n")
+}
+
+/**
+ * Writes the full, redacted evidence package. One TXT file per record id makes
+ * every reference in Раздел Б / Раздел В resolvable inside .noit/export/AI/.
+ */
+async function writeEvidencePackages(
+  base: string,
+  targets: EvidenceTarget[],
   log: LogEntry[],
   collector: RedactionCollector,
   written: string[],
-  dir: string,
   config: NoitConfig,
 ): Promise<void> {
-  const lines = [header("Входни данни и извиквания на инструменти", config)]
-  const logged = log.filter((entry) => entry.type === "tool")
-  if (logged.length > 0) {
-    lines.push("## Дневник на инструментите", "")
-    for (const entry of logged) {
-      const detail = truncate(JSON.stringify(entry.input ?? {}), MAX_SNIPPET)
-      lines.push(`- [${statusLabel(entry.status)}] ${entry.tool ?? "инструмент"} (${entry.sessionID ?? "?"}): ${detail}`)
-    }
-    lines.push("")
+  const requestsDir = path.join(base, "requests")
+  const outputsDir = path.join(base, "outputs")
+  const inputsDir = path.join(base, "inputs")
+  const requestsIndex = [header("Заявки към ИИ", config)]
+  const outputsIndex = [header("Отговори от ИИ", config)]
+  const inputsIndex = [header("Входни данни и извиквания на инструменти", config)]
+
+  for (const target of targets) {
+    const name = `${target.id}.txt`
+    await writeRedacted(
+      collector,
+      path.join(requestsDir, name),
+      requestsDocument(target.id, target.sessions, config),
+      written,
+    )
+    await writeRedacted(
+      collector,
+      path.join(outputsDir, name),
+      outputsDocument(target.id, target.sessions, config),
+      written,
+    )
+    await writeRedacted(
+      collector,
+      path.join(inputsDir, name),
+      inputsDocument(target.id, target.sessions, log, config),
+      written,
+    )
+    const label = `запис ${displayId(target.id)}`
+    const sessions = target.sessions.map((session) => session.id).join(", ")
+    requestsIndex.push(`## ${label}`, "", `- [Пълни заявки](./${name})`, sessions ? `- Сесии: ${sessions}` : `- ${NOT_APPLICABLE}: няма сесии.`, "")
+    outputsIndex.push(`## ${label}`, "", `- [Пълни отговори](./${name})`, sessions ? `- Сесии: ${sessions}` : `- ${NOT_APPLICABLE}: няма сесии.`, "")
+    inputsIndex.push(`## ${label}`, "", `- [Пълни входни данни](./${name})`, sessions ? `- Сесии: ${sessions}` : `- ${NOT_APPLICABLE}: няма сесии.`, "")
   }
-  for (const session of sessions) {
-    const calls = toolInputs(session.messages)
-    lines.push(`## ${session.title} (${session.id})`, "", `- ${link(session.id)}`, "")
-    if (calls.length === 0) {
-      lines.push(`- ${NOT_APPLICABLE}: няма записани инструменти.`, "")
-      continue
-    }
-    for (const call of calls) {
-      lines.push(`- ${call.name}: ${truncate(JSON.stringify(call.input ?? {}), MAX_SNIPPET)}`)
-    }
-    lines.push("")
-  }
-  await writeRedacted(collector, path.join(dir, "index.md"), lines.join("\n"), written)
+
+  await writeRedacted(collector, path.join(requestsDir, "index.md"), requestsIndex.join("\n"), written)
+  await writeRedacted(collector, path.join(outputsDir, "index.md"), outputsIndex.join("\n"), written)
+  await writeRedacted(collector, path.join(inputsDir, "index.md"), inputsIndex.join("\n"), written)
 }
 
 async function generateChanges(
@@ -364,467 +505,247 @@ async function generateTests(
   await writeRedacted(collector, path.join(dir, "limitations.md"), lines.join("\n"), written)
 }
 
+interface KartaData {
+  id: string
+  name: string
+  provider: string
+  model: string
+  address: string
+  usage: string
+  period: string
+  users: string
+  checkedRoles: Set<string>
+  goals: string
+  records: string
+  settings: string
+  environment: string
+  access: string
+  serviceChanges: string
+  aiInProject: string
+}
+
+function roleLine(checked: Set<string>): string {
+  return ROLE_OPTIONS.map((option) => `${checked.has(option) ? "☑" : "☐"} ${option}`).join(" ")
+}
+
+function kartaDocument(data: KartaData): string {
+  return [
+    `# ${SECTION_A_TITLE} (${displayId(data.id)})`,
+    "",
+    SECTION_A_INTRO,
+    "",
+    `Карта №: ${cardNumber(data.id)}`,
+    "",
+    `## ${SECTION_A_GROUPS[0]}`,
+    "",
+    `- Наименование на инструмента и доставчик: ${data.name}; ${data.provider}`,
+    `- Модел и версия: ${data.model}`,
+    `- Адрес или приложение: ${data.address}`,
+    `- Начин на използване: ${data.usage}`,
+    `- Период на използване: ${data.period}`,
+    `- Участници, използвали инструмента: ${data.users}`,
+    "",
+    `## ${SECTION_A_GROUPS[1]}`,
+    "",
+    `- Отбележете приложимото: ${roleLine(data.checkedRoles)}`,
+    `- Конкретни цели и задачи: ${data.goals}`,
+    `- Свързани записи за използване: ${data.records}`,
+    "",
+    `## ${SECTION_A_GROUPS[2]}`,
+    "",
+    `- Настройки и параметри: ${data.settings}`,
+    `- Среда и зависимости: ${data.environment}`,
+    `- Изисквания за достъп: ${data.access}`,
+    `- Промени или недостъпност на услугата: ${data.serviceChanges}`,
+    `- При ИИ в работещия проект: ${data.aiInProject}`,
+    "",
+    SECTION_A_NOTE,
+    "",
+  ].join("\n")
+}
+
 function generateKarta(
   config: NoitConfig,
   hasSessions: boolean,
   sessions: RawSession[],
+  recordIds: string[],
 ): string {
-  const MANUAL = "«попълнете ръчно»"
-  const areas = [
-    "Разработване на проекта — идеи, код, данни, визуални и други материали",
-    "Документация, презентация и материали за представяне",
-    "ИИ като част от функционалността на проекта",
-  ]
-
-  const known = (value: string | undefined): string => {
-    if (typeof value !== "string") return MANUAL
-    const trimmed = value.trim()
-    if (trimmed.length === 0 || trimmed === UNKNOWN || trimmed === NOT_APPLICABLE) return MANUAL
-    return trimmed
-  }
-
-  const listOrManual = (values: Set<string>): string => {
-    const list = [...values].sort((a, b) => a.localeCompare(b))
-    return list.length > 0 ? list.join(", ") : MANUAL
-  }
-
-  const messageTime = (message: unknown): number | undefined => {
-    const created = (message as { time?: { created?: unknown } })?.time?.created
-    return typeof created === "number" && Number.isFinite(created) ? created : undefined
-  }
-
-  const messageModel = (message: unknown): string | undefined => {
-    const model = (message as { model?: { id?: unknown; modelID?: unknown } })?.model
-    const id = model?.id ?? model?.modelID
-    return typeof id === "string" && id.length > 0 ? id : undefined
-  }
-
-  const messageAgent = (message: unknown): string | undefined => {
-    const agent = (message as { agent?: unknown })?.agent
-    return typeof agent === "string" && agent.length > 0 ? agent : undefined
-  }
-
-  const touchedFiles = (input: unknown): string[] => {
-    if (!input || typeof input !== "object") return []
-    const record = input as Record<string, unknown>
-    const out: string[] = []
-    for (const key of ["filePath", "path", "file"]) {
-      const value = record[key]
-      if (typeof value !== "string") continue
-      const trimmed = value.trim()
-      if (trimmed.length === 0 || trimmed === "." || trimmed === "..") continue
-      out.push(trimmed)
-    }
-    return out
-  }
-
   const times: number[] = []
-  const models = new Set<string>()
-  const agents = new Set<string>()
-  const toolNames = new Set<string>()
-  const files = new Set<string>()
-  let userCount = 0
-  let assistantCount = 0
-  let toolCount = 0
-
   for (const session of sessions) {
-    userCount += userTexts(session.messages).length
-    assistantCount += assistantTexts(session.messages).length
     for (const message of session.messages) {
-      const time = messageTime(message)
-      if (time !== undefined) times.push(time)
-      const model = messageModel(message)
-      if (model) models.add(model)
-      const agent = messageAgent(message)
-      if (agent) agents.add(agent)
-    }
-    for (const call of toolInputs(session.messages)) {
-      toolCount += 1
-      toolNames.add(call.name)
-      for (const file of touchedFiles(call.input)) files.add(file)
+      const created = messageCreated(message)
+      if (created !== undefined) times.push(created)
     }
   }
-
   times.sort((a, b) => a - b)
   const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
-  const sessionRange =
-    sessions.length > 0
-      ? `${sessions[0]?.id ?? UNKNOWN} → ${sessions[sessions.length - 1]?.id ?? UNKNOWN}`
-      : MANUAL
-  const dateRange =
-    times.length > 0 ? `${day(times[0])} → ${day(times[times.length - 1])} (UTC)` : MANUAL
-
-  const fileList = [...files].sort((a, b) => a.localeCompare(b))
-  const fileLimit = 20
-  const filesText =
-    fileList.length === 0
-      ? MANUAL
-      : fileList.length <= fileLimit
-        ? fileList.join(", ")
-        : `${fileList.slice(0, fileLimit).join(", ")} … и още ${fileList.length - fileLimit}`
-
-  const records = config.export.records.map((record) => record.id).join(", ")
-  const participants = Array.isArray(config.participants) ? config.participants : []
-  const checkbox = (checked: boolean): string => (checked ? "[x]" : "[ ]")
-
-  return [
-    header("Приложение 5 — Карта на използван ИИ инструмент (A01)", config),
-    "> Полетата, които не могат да се извлекат от внесените сесии, са отбелязани с «попълнете ръчно» и се попълват от участника.",
-    "",
-    "## Идентификация на инструмента",
-    "",
-    `- Име на инструмента: ${config.environment.harnessName}`,
-    "- Идентификатор в декларацията: A01",
-    `- Доставчик/разработчик: ${known(config.manual.provider)}`,
-    `- Версия на инструмента: ${config.environment.harnessName} ${config.environment.harnessVersion} (от плъгина и внесените сесии)`,
-    `- Дата на инсталиране/достъп: ${MANUAL}`,
-    "",
-    "## Начин и условия на достъп",
-    "",
-    `- Начин на достъп (акаунт/абонамент/безплатен план): ${known(config.manual.access)}`,
-    "",
-    "## Роля на инструмента в проекта",
-    "",
-    `- Роля: ${known(config.manual.role)}`,
-    `- Цели: ${known(config.manual.goals)}`,
-    `- Свързани дневници: ${records || NOT_APPLICABLE}`,
-    "",
-    "## Области на използване",
-    "",
-    `- ${checkbox(hasSessions)} ${areas[0]}`,
-    `- ${checkbox(false)} ${areas[1]}`,
-    `- ${checkbox(false)} ${areas[2]}`,
-    "",
-    hasSessions
-      ? `> Само „${areas[0]}“ се отбелязва автоматично (при внесени сесии). Останалите области остават празни — попълнете ръчно.`
-      : "> Няма внесени сесии — областите остават празни: попълнете ръчно.",
-    "",
-    "## Конфигурация и настройки",
-    "",
-    `- Настройки и параметри: ${known(config.manual.settings)}`,
-    "",
-    "## Среда и модел",
-    "",
-    `- Среда и зависимости: ${known(config.manual.environment)}`,
-    `- Версия на ${config.environment.harnessName}: ${config.environment.harnessVersion} (от плъгина и внесените сесии)`,
-    `- Модели, използвани в сесиите: ${listOrManual(models)}`,
-    `- Агенти, използвани в сесиите: ${listOrManual(agents)}`,
-    "",
-    "## Ограничения и забранени употреби",
-    "",
-    `- Ограничения: ${known(config.manual.limitations)}`,
-    "- Забранени употреби: пароли, API ключове и данни за лични профили не се събират.",
-    "",
-    "## Промени в услугата/версията през периода",
-    "",
-    `- ${known(config.manual.serviceChanges)}`,
-    "",
-    "## Проверка на резултатите от човека",
-    "",
-    `- ${known(config.manual.verification)}`,
-    "",
-    "## Собствен принос на участника и разграничение от приноса на ИИ",
-    "",
-    `- ${known(config.manual.ownWork)}`,
-    ...(participants.length > 0
-      ? [
-          `- Участници: виж [Декларация](./declaration.md) — списъкът е в раздел „${participants.length > 1 ? "Участници" : "Участник"}“; данните не се повтарят в тази карта.`,
-        ]
-      : []),
-    "",
-    "## Данни от внесените сесии (автоматично)",
-    "",
-    `- Диапазон на сесиите: ${sessionRange}`,
-    `- Брой сесии: ${sessions.length}`,
-    `- Потребителски заявки: ${userCount}`,
-    `- Отговори от ИИ: ${assistantCount}`,
-    `- Извиквания на инструменти: ${toolCount}`,
-    `- Период на използване: ${dateRange}`,
-    `- Инструменти, използвани в сесиите: ${listOrManual(toolNames)}`,
-    `- Файлове, докоснати от инструментите: ${filesText}`,
-    "",
-    "## Подписи",
-    "",
-    `- Подпис: ${UNKNOWN}`,
-    `- Дата: ${UNKNOWN}`,
-    "",
-    "## Препратки",
-    "",
-    "- [Дневник B01](./records-B01.md)",
-    "- [Декларация](./declaration.md)",
-    "- [Раздел V](./section-V.md)",
-    "",
-    `> За всеки друг ИИ инструмент извън ${config.environment.harnessName} (A02, A03, …) създайте отделна карта ръчно.`,
-    "",
-  ].join("\n")
+  const period =
+    times.length > 0
+      ? `${day(times[0])} → ${day(times[times.length - 1])} (UTC)`
+      : SECTION_A_HINTS.period
+  const checkedRoles = new Set<string>()
+  if (hasSessions) checkedRoles.add("програмен код")
+  const hasTestCalls = sessions.some((session) =>
+    toolInputs(session.messages).some((call) => /test|pytest|jest|vitest/i.test(call.name)),
+  )
+  if (hasTestCalls) checkedRoles.add("откриване на грешки и тестове")
+  const model = textValue(config.manual.model)
+  return kartaDocument({
+    id: "A01",
+    name: config.environment.harnessName,
+    provider: knownText(config.manual.provider, MANUAL),
+    model: model
+      ? `${model} (${config.environment.harnessName} ${config.environment.harnessVersion})`
+      : SECTION_A_HINTS.model,
+    address: SECTION_A_HINTS.address,
+    usage: SECTION_A_HINTS.usage,
+    period,
+    users: participantNames(config),
+    checkedRoles,
+    goals: knownText(config.manual.goals, SECTION_A_HINTS.goals),
+    records: recordsValue(recordIds),
+    settings: knownText(config.manual.settings, SECTION_A_HINTS.settings),
+    environment: knownText(config.manual.environment, SECTION_A_HINTS.environment),
+    access: knownText(config.manual.access, SECTION_A_HINTS.access),
+    serviceChanges: knownText(config.manual.serviceChanges, SECTION_A_HINTS.serviceChanges),
+    aiInProject: knownText(config.manual.aiAsFunctionality, SECTION_A_HINTS.aiInProject),
+  })
 }
 
-function generateToolKarta(config: NoitConfig, tool?: ToolInfo): string {
-  const MANUAL = "«попълнете ръчно»"
-  const checkbox = "[ ]"
-  const areas = [
-    "Разработване на проекта — идеи, код, данни, визуални и други материали",
-    "Документация, презентация и материали за представяне",
-    "ИИ като част от функционалността на проекта",
-  ]
-  const records = config.export.records.map((record) => record.id).join(", ")
+function generateToolKarta(
+  config: NoitConfig,
+  recordIds: string[],
+  tool?: ToolInfo,
+): string {
   const id = tool?.id ?? "A02"
-  const name = tool?.name ?? MANUAL
-  const provider = tool?.provider ?? MANUAL
-  const intro = tool
-    ? `> Карта за декларирания в конфигурацията ИИ инструмент „${name}“ (${id}). Полетата с «попълнете ръчно» се попълват от участника.`
-    : "> Общ шаблон за втори ИИ инструмент (A02, A03, …): в конфигурацията няма списък с инструменти, затова е генерирана една обща карта. Полетата с «попълнете ръчно» се попълват от участника; при втори инструмент копирайте файла като karta-A03.md и т.н."
-  const identification = [
-    `- Име на инструмента: ${name}`,
-    `- Идентификатор в декларацията: ${id}`,
-    `- Доставчик/разработчик: ${provider}`,
-  ]
-  if (tool?.notes !== undefined) identification.push(`- Бележки: ${tool.notes}`)
-  return [
-    header(`Приложение 5 — Карта на използван ИИ инструмент (${id})`, config),
-    intro,
-    "",
-    "## Идентификация на инструмента",
-    "",
-    ...identification,
-    `- Версия на инструмента: ${MANUAL}`,
-    `- Дата на инсталиране/достъп: ${MANUAL}`,
-    "",
-    "## Начин и условия на достъп",
-    "",
-    `- Начин на достъп (акаунт/абонамент/безплатен план): ${MANUAL}`,
-    "",
-    "## Роля на инструмента в проекта",
-    "",
-    `- Роля: ${MANUAL}`,
-    `- Цели: ${MANUAL}`,
-    `- Свързани дневници: ${records || NOT_APPLICABLE}`,
-    "",
-    "## Области на използване",
-    "",
-    `- ${checkbox} ${areas[0]}`,
-    `- ${checkbox} ${areas[1]}`,
-    `- ${checkbox} ${areas[2]}`,
-    "",
-    "## Конфигурация и настройки",
-    "",
-    `- Настройки и параметри: ${MANUAL}`,
-    "",
-    "## Среда и модел",
-    "",
-    `- Среда и зависимости: ${MANUAL}`,
-    `- Версия на ${config.environment.harnessName}: ${MANUAL}`,
-    `- Модели, използвани в сесиите: ${MANUAL}`,
-    `- Агенти, използвани в сесиите: ${MANUAL}`,
-    "",
-    "## Ограничения и забранени употреби",
-    "",
-    `- Ограничения: ${MANUAL}`,
-    "- Забранени употреби: пароли, API ключове и данни за лични профили не се събират.",
-    "",
-    "## Промени в услугата/версията през периода",
-    "",
-    `- ${MANUAL}`,
-    "",
-    "## Проверка на резултатите от човека",
-    "",
-    `- ${MANUAL}`,
-    "",
-    "## Собствен принос на участника и разграничение от приноса на ИИ",
-    "",
-    `- ${MANUAL}`,
-    "",
-    "## Данни от внесените сесии (автоматично)",
-    "",
-    `- Диапазон на сесиите: ${MANUAL}`,
-    `- Брой сесии: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
-    `- Потребителски заявки: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
-    `- Отговори от ИИ: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
-    `- Извиквания на инструменти: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
-    `- Период на използване: ${MANUAL}`,
-    `- Инструменти, използвани в сесиите: ${MANUAL}`,
-    `- Файлове, докоснати от инструментите: ${MANUAL}`,
-    "",
-    "## Подписи",
-    "",
-    `- Подпис: ${MANUAL}`,
-    `- Дата: ${MANUAL}`,
-    "",
-    "## Препратки",
-    "",
-    "- [Дневник B01](./records-B01.md)",
-    "- [Декларация](./declaration.md)",
-    "- [Раздел V](./section-V.md)",
-    "",
-    `> За всеки друг ИИ инструмент извън ${config.environment.harnessName} (A02, A03, …) създайте отделна карта ръчно.`,
-    tool
-      ? "> Тази карта е генерирана автоматично от списъка export.tools в конфигурацията."
-      : "> Тази карта е генерирана като общ шаблон, защото конфигурацията още не съдържа списък с инструменти; при добавяне на такъв ще се генерира отделна карта за всеки инструмент.",
-    "",
-  ].join("\n")
+  return kartaDocument({
+    id,
+    name: tool?.name ?? MANUAL,
+    provider: tool?.provider ?? MANUAL,
+    model: SECTION_A_HINTS.model,
+    address: SECTION_A_HINTS.address,
+    usage: SECTION_A_HINTS.usage,
+    period: SECTION_A_HINTS.period,
+    users: MANUAL,
+    checkedRoles: new Set<string>(),
+    goals: tool?.notes ?? SECTION_A_HINTS.goals,
+    records: recordsValue(recordIds),
+    settings: SECTION_A_HINTS.settings,
+    environment: SECTION_A_HINTS.environment,
+    access: SECTION_A_HINTS.access,
+    serviceChanges: SECTION_A_HINTS.serviceChanges,
+    aiInProject: SECTION_A_HINTS.aiInProject,
+  })
+}
+
+interface EvidenceRow {
+  id: string
+  path: string
+  description: string
 }
 
 function generateSectionV(
   config: NoitConfig,
-  sessions: RawSession[],
   written: string[],
   base: string,
+  recordIds: string[],
 ): string {
-  const relative = written.map((file) => path.relative(base, file).replaceAll("\\", "/"))
-  const present = new Set(relative)
-  const rows: { path: string; description: string }[] = []
-  const directories: { path: string; description: string }[] = [
-    { path: "requests/", description: "Заявки и контекст" },
-    { path: "outputs/", description: "Пълни използвани отговори" },
-    { path: "inputs/", description: "Входни файлове и версии" },
-    { path: "changes/", description: "Собствени промени" },
-    { path: "tests/", description: "Тестове и резултати" },
-  ]
-  for (const entry of directories) {
-    if (relative.some((file) => file.startsWith(entry.path))) rows.push(entry)
+  const relative = new Set(written.map((file) => path.relative(base, file).replaceAll("\\", "/")))
+  const rows: EvidenceRow[] = []
+  const add = (file: string, description: string): void => {
+    if (!relative.has(file)) return
+    rows.push({ id: `В${String(rows.length + 1).padStart(2, "0")}`, path: file, description })
   }
-  if (present.has("karta-A01.md")) rows.push({ path: "karta-A01.md", description: "Карта A01" })
-  const kartaFiles = relative
-    .filter((file) => /^karta-A[^/]*\.md$/.test(file) && file !== "karta-A01.md")
+  for (const id of recordIds) {
+    add(`requests/${id}.txt`, `заявки, уточнения и контекст; ${displayId(id)}`)
+    add(`outputs/${id}.txt`, `пълен използван отговор; ${displayId(id)}`)
+    add(`inputs/${id}.txt`, `входни материали и версии; ${displayId(id)}`)
+  }
+  add("changes/working.diff", "собствени промени")
+  add("tests/limitations.md", "тестове, резултати и инструкции")
+  const kartaFiles = [...relative]
+    .filter((file) => /^karta-A[^/]*\.md$/.test(file))
     .sort((a, b) => a.localeCompare(b))
-  for (const karta of kartaFiles) {
-    const id = karta.replace(/^karta-/, "").replace(/\.md$/, "")
-    rows.push({ path: karta, description: `Карта ${id}` })
+  for (const file of kartaFiles) {
+    add(file, `карта ${displayId(file.replace(/^karta-/, "").replace(/\.md$/, ""))}`)
   }
-  const records = relative
+  const recordFiles = [...relative]
     .filter((file) => /^records-B[^/]+\.md$/.test(file))
     .sort((a, b) => a.localeCompare(b))
-  for (const record of records) {
-    const id = record.replace(/^records-/, "").replace(/\.md$/, "")
-    rows.push({ path: record, description: `Дневник ${id}` })
+  for (const file of recordFiles) {
+    add(file, `запис ${displayId(file.replace(/^records-/, "").replace(/\.md$/, ""))}`)
   }
-  if (present.has("declaration.md")) rows.push({ path: "declaration.md", description: "Декларация" })
-  rows.push({ path: "checklist.md", description: "Контролен списък" })
+  add("declaration.md", "декларация")
+  add("checklist.md", "контролен списък")
 
-  const lines = [
-    header("Раздел V", config),
-    "## V. Опис на доказателствата",
+  const version = textValue(config.manual.projectNumber)
+  return [
+    `# ${SECTION_V_TITLE}`,
     "",
-    "| Път | Съдържание |",
-    "| --- | --- |",
-    ...rows.map((row) => `| \`${row.path}\` | ${row.description} |`),
+    `- Проект и версия: ${config.project.name}${version ? `; рег. номер ${version}` : ""}`,
     "",
-    "## Сесии",
+    "## 1 Опис на приложените файлове",
     "",
-  ]
-  if (sessions.length === 0) {
-    lines.push(`- ${NOT_APPLICABLE}: няма сесии за този проект.`)
-  } else {
-    for (const session of sessions) {
-      lines.push(`- ${session.id} — ${session.title ?? UNKNOWN}`)
-    }
-  }
-  lines.push("", "## Забележки", "", `- ${UNKNOWN}: опишете ръчно неприложимите точки.`, "")
-  return lines.join("\n")
+    SECTION_V_INTRO,
+    "",
+    `| ${SECTION_V_TABLE_HEADER.join(" | ")} |`,
+    "| --- | --- | --- |",
+    ...rows.map((row) => `| ${row.id} | \`${row.path}\` | ${row.description} |`),
+    "",
+    SECTION_V_PATHS_NOTE,
+    "",
+    "## 2 Правила за попълване",
+    "",
+    SECTION_V_FILL_RULES,
+    "",
+    "## 3 Проверка преди предаване",
+    "",
+    ...SECTION_V_CHECKLIST.map((item) => `- ☐ ${item}`),
+    "",
+  ].join("\n")
 }
 
 function generateDeclaration(config: NoitConfig, hasSessions: boolean): string {
   const manual = config.manual
   const participants = Array.isArray(config.participants) ? config.participants : []
-  const areas = [
-    "Разработване на проекта — идеи, код, данни, визуални и други материали",
-    "Документация, презентация и материали за представяне",
-    "ИИ като част от функционалността на проекта",
-  ]
-  const checkbox = (checked: boolean): string => (checked ? "[x]" : "[ ]")
-  const cell = (input: string | undefined): string => {
-    if (typeof input !== "string") return UNKNOWN
-    const text = input.replace(/\s+/g, " ").trim()
-    if (text.length === 0 || isUnknown(text)) return UNKNOWN
-    return text.replaceAll("|", "\\|")
-  }
-  const lines = [
-    header("ДЕКЛАРАЦИЯ за използване на средства с изкуствен интелект (ИИ)", config),
-  ]
-  if (participants.length > 0) {
-    const plural = participants.length > 1
-    lines.push(
-      `## ${plural ? "Участници" : "Участник"}`,
-      "",
-      "| Име | Клас | Училище | Град | Рег. номер на проекта |",
-      "| --- | --- | --- | --- | --- |",
-      ...participants.map(
-        (participant) =>
-          `| ${cell(participant?.name)} | ${cell(participant?.class)} | ${cell(participant?.school)} | ${cell(participant?.city)} | ${cell(participant?.projectNumber)} |`,
-      ),
-      "",
-      `> ЕГН е лични данни: не се показва в главната форма — попълва се само в ${plural ? "блоковете" : "блока"} за подпис по-долу.`,
-      "",
-    )
-  } else {
-    lines.push(
-      "## Данни",
-      "",
-      `- Име: ${manual.name}`,
-      `- ЕГН: ${manual.egn}`,
-      `- Клас: ${manual.class}`,
-      `- Училище: ${manual.school}`,
-      `- Град: ${manual.city}`,
-      `- Рег. номер на проекта: ${manual.projectNumber}`,
-      "",
-    )
-  }
-  lines.push(
-    "## Главна форма",
+  const primary = participants[0]
+  const pick = (value: unknown, dots: string): string => textValue(value) ?? dots
+  const name = pick(primary?.name ?? manual.name, DOTS.name)
+  const egn = pick(primary?.egn ?? manual.egn, DOTS.egn)
+  const klass = pick(primary?.class ?? manual.class, DOTS.klass)
+  const school = pick(primary?.school ?? manual.school, DOTS.school)
+  const city = pick(primary?.city ?? manual.city, DOTS.city)
+  const projectNumber = pick(primary?.projectNumber ?? manual.projectNumber, DOTS.project)
+  const mark = (checked: boolean): string => (checked ? "☑" : "☐")
+  const signRows =
+    participants.length > 0
+      ? participants.map(
+          (participant) => `| ${pick(participant?.name, DOTS.name)} | ${DOTS.sign} | ${DOTS.sign} |`,
+        )
+      : [`| ${name} | ${DOTS.sign} | ${DOTS.sign} |`]
+  return [
+    APPENDIX,
+    DECLARATION_TITLE,
     "",
-    "| Област | Да | Не |",
+    `Долуподписаният ${name}, ЕГН ${egn} ученик в ${klass} клас, учащ в ${school}, гр. ${city}, заявявам, че при разработката на проект, рег. номер ${projectNumber}, с който участвам в Националната олимпиада по ИТ, съм:`,
+    "",
+    AREA_HEADING,
+    "",
+    "| Област на използване | Да | Не |",
     "| --- | --- | --- |",
-    `| ${areas[0]} | ${checkbox(hasSessions)} | [ ] |`,
-    `| ${areas[1]} | [ ] | [ ] |`,
-    `| ${areas[2]} | [ ] | [ ] |`,
+    `| ${AREA_ROWS[0]} | ${mark(hasSessions)} | ☐ |`,
+    `| ${AREA_ROWS[1]} | ☐ | ☐ |`,
+    `| ${AREA_ROWS[2]} | ☐ | ☐ |`,
     "",
-    hasSessions
-      ? "> Само ред 1 е отметнат автоматично в „Да“ заради внесените сесии. Редове 2 и 3 остават празни — попълнете ръчно."
-      : "> Няма внесени сесии — всички клетки остават празни: попълнете ръчно.",
+    DECLARATIONS_PARAGRAPH,
     "",
-    "## Декларации",
+    `| ${SIGN_HEADER.join(" | ")} |`,
+    "| --- | --- | --- |",
+    ...signRows,
     "",
-    "- Сведенията са верни и пълни.",
-    "- При поне едно „Да“ сме описали всичко в А/Б/В и сме приложили записи.",
-    "- Разграничили сме приноса на ИИ от своя.",
-    "- Можем да обясним резултати/промени/проверки.",
-    "- Носим отговорност за авторски права и лични данни.",
-    "- Запознати сме с възможността за дисквалификация при невярна декларация.",
+    DECLARATION_FOOTNOTE,
     "",
-  )
-  if (participants.length > 0) {
-    const plural = participants.length > 1
-    lines.push(`## ${plural ? "Подписи" : "Подпис"}`, "")
-    for (const participant of participants) {
-      lines.push(
-        `### Участник: ${cell(participant?.name)}`,
-        "",
-        `- ЕГН: ${cell(participant?.egn)}`,
-        `- Подпис: ${UNKNOWN}`,
-        `- Дата: ${UNKNOWN}`,
-        "",
-      )
-    }
-  } else {
-    lines.push(
-      "## Подписи",
-      "",
-      `- Участник: ${manual.participants}`,
-      `- Дата: ${UNKNOWN}`,
-      `- Подпис: ${UNKNOWN}`,
-      "",
-    )
-  }
-  lines.push(
-    "## Приложения",
-    "",
-    "- [Карта A01](./karta-A01.md)",
-    "- [Дневник B01](./records-B01.md)",
-    "- [Раздел V](./section-V.md)",
-    "- [Контролен списък](./checklist.md)",
-    "",
-  )
-  return lines.join("\n")
+  ].join("\n")
 }
 
 interface ToolCallInfo {
@@ -1423,201 +1344,205 @@ function globalCoverage(plans: RecordPlan[], sessions: RawSession[], log: LogEnt
   return `Общо в дневници B: ${covered.size} сесии / ${prompts} заявки / ${calls} извиквания на инструменти (сесии) + ${logCalls} извиквания от ai-log — ${status}.`
 }
 
-function buildAggregateRecord(
-  plan: RecordPlan,
-  plans: RecordPlan[],
-  sessions: RawSession[],
-  log: LogEntry[],
-  config: NoitConfig,
-): string {
-  const digests = plan.digests
-  const scopedIDs = new Set(digests.map((digest) => digest.id))
-  const rawGroups = groupLog(log, scopedIDs)
-  const groups = mergeGroups(rawGroups)
-  const topics = classifyTopics(digests)
-  const { total: callTotal, text: callText } = toolSummary(digests)
-  const promptTotal = digests.reduce((sum, digest) => sum + digest.prompts.length, 0)
-  const logEntries = log.filter(
-    (entry) => entry.type === "tool" && scopedIDs.has(entry.sessionID ?? ""),
-  ).length
-  const setupEntries = log.filter((entry) => entry.type === "session").length
+const MAX_STEPS = 12
 
-  const lines = [header(`Дневник ${plan.spec.id}: ${plan.spec.title}`, config)]
-  lines.push("## Задача")
-  if (plan.spec.task && !isUnknown(plan.spec.task)) lines.push(`- ${plan.spec.task}`)
-  lines.push(
-    `- Общ запис за рутинна помощ, групиран по теми вместо по отделни съобщения: ${digests.length} сесии, ${topics.length} теми.`,
-  )
-  lines.push("")
-  lines.push("## Входни данни")
-  lines.push(`- Период: ${periodText(digests)}.`)
-  lines.push(
-    `- Заявки: ${promptTotal}; извиквания на инструменти: ${callTotal}${callText.length > 0 ? ` (${callText})` : ""} + ${logEntries} записа от ai-log.`,
-  )
-  for (const topic of topics) {
-    lines.push(`- Тема „${topic.label}“ (${topic.digests.length} сесии): ${promptEssences(topic.digests)}.`)
-  }
-  lines.push(...artifactsLine(digests, digests.flatMap((digest) => digest.prompts).join(" ")))
-  lines.push("- Пълни записи: [raw/sessions/](../../../raw/sessions/).")
-  lines.push("")
-  lines.push("## Резултати")
-  if (topics.length === 0) lines.push("- Няма сесии в обхвата.")
-  for (const topic of topics) {
-    const outcome = topicOutcome(topic, rawGroups)
-    lines.push(`- Тема „${topic.label}“: ${outcome.endsWith(".") ? outcome : `${outcome}.`}`)
-  }
-  lines.push("")
-  lines.push("## Стъпки за възпроизвеждане")
-  const steps: string[] = []
-  for (const group of groups) steps.push(`${steps.length + 1}. ${logStep(group)}`)
-  for (const topic of topics) {
-    const hasGroups = rawGroups.some((group) =>
-      group.sessionIDs.some((id) => topic.digests.some((digest) => digest.id === id)),
-    )
-    const hasCalls = topic.digests.some((digest) => digest.calls.length > 0)
-    if (hasGroups || hasCalls) continue
-    const replies = replyEssences(topic.digests, 70)
-    steps.push(
-      `${steps.length + 1}. Тема „${topic.label}“: без команди${
-        replies.length > 0 ? ` — отговор ${replies}` : ` (${topic.digests.length} сесии без отговор)`
-      }.`,
-    )
-  }
-  if (steps.length === 0) steps.push("1. Няма изпълнени команди.")
-  lines.push(...steps)
-  lines.push("")
-  lines.push("## Покритие")
-  const sessionMap = topics
-    .map((topic) => `${topic.label} — ${topic.digests.map((digest) => digest.id).join(", ")}`)
-    .join("; ")
-  lines.push(`- Сесии (${digests.length}): ${sessionMap}.`)
-  const logDetail =
-    groups.length > 0
-      ? ` → ${groups.reduce((sum, group) => sum + group.count, 0)} извиквания (${groups
-          .map((group) => `${group.tool} ×${group.count}`)
-          .join(", ")}; чакащи/завършени слети)`
-      : ""
-  lines.push(
-    `- Заявки: ${promptTotal}; инструменти: сесии ${callTotal}${logEntries > 0 ? `, ${logEntries} записа от ai-log${logDetail}` : ""}.`,
-  )
-  if (setupEntries > 0) {
-    lines.push(`- Служебни записи „setup“: ${setupEntries} — без решение, извън дневника.`)
-  }
-  const separate = plans.filter((candidate) => !candidate.aggregate)
-  if (separate.length > 0) {
-    lines.push(
-      `- Отделни записи за съществени задачи: ${separate
-        .map(
-          (candidate) =>
-            `[${candidate.spec.id}](./records-${candidate.spec.id}.md) — ${candidate.digests
-              .map((digest) => digest.id)
-              .join(", ")}`,
-        )
-        .join("; ")}.`,
-    )
-  }
-  lines.push(`- ${globalCoverage(plans, sessions, log)}`)
-  lines.push("")
-  return lines.join("\n")
+function evidenceRef(dir: string, id: string): string {
+  return `[${dir}/${id}.txt](${dir}/${id}.txt)`
 }
 
-function buildTaskRecord(
-  plan: RecordPlan,
-  plans: RecordPlan[],
-  sessions: RawSession[],
-  log: LogEntry[],
-  config: NoitConfig,
-): string {
-  const digests = plan.digests
-  const scopedIDs = new Set(digests.map((digest) => digest.id))
-  const groups = mergeGroups(groupLog(log, scopedIDs))
-  const { total: callTotal, text: callText } = toolSummary(digests)
-  const promptTotal = digests.reduce((sum, digest) => sum + digest.prompts.length, 0)
-  const logEntries = log.filter(
-    (entry) => entry.type === "tool" && scopedIDs.has(entry.sessionID ?? ""),
-  ).length
+function filesText(digests: SessionDigest[]): string {
+  return artifactsLine(digests, digests.flatMap((digest) => digest.prompts).join(" "))
+    .join(" ")
+    .replace(/^-\s*/, "")
+}
 
-  const lines = [header(`Дневник ${plan.spec.id}: ${plan.spec.title}`, config)]
-  lines.push("## Задача")
-  const task =
-    plan.spec.task && !isUnknown(plan.spec.task)
-      ? plan.spec.task
-      : digests[0]?.prompts[0]
-        ? compact(digests[0].prompts[0], MAX_PROMPT)
-        : UNKNOWN
-  lines.push(`- ${task}`)
-  if (digests.length > 1) {
-    lines.push(`- Обхват: ${digests.length} сесии: ${digests.map((digest) => digest.id).join(", ")}.`)
+function verificationText(config: NoitConfig, groups: LogGroup[]): string {
+  const base = knownText(config.manual.verification, MANUAL)
+  const tests = groups.filter((group) => /test|pytest|jest|vitest/i.test(group.tool))
+  if (tests.length === 0) return base
+  return `${base} Тестове: ${tests.map((group) => logStep(group)).join("; ")}.`
+}
+
+function commandSteps(
+  digests: SessionDigest[],
+  groups: LogGroup[],
+  includeSessions: boolean,
+): { action: string; expected: string }[] {
+  const steps: { action: string; expected: string }[] = []
+  if (includeSessions) {
+    for (const digest of digests) {
+      const who = [
+        digest.agents[0] ? `агент ${digest.agents[0]}` : "",
+        digest.models[0] ? `модел ${digest.models[0]}` : "",
+      ]
+        .filter((value) => value.length > 0)
+        .join(", ")
+      steps.push({
+        action: `Сесия ${digest.id}${who.length > 0 ? ` (${who})` : ""}`,
+        expected: `Заявки: ${digest.prompts.length}; извиквания на инструменти: ${digest.calls.length}`,
+      })
+    }
   }
-  lines.push("")
-  lines.push("## Входни данни")
-  lines.push(
-    `- Период: ${periodText(digests)}; заявки: ${promptTotal}; извиквания на инструменти: ${callTotal}${
-      callText.length > 0 ? ` (${callText})` : ""
-    }${logEntries > 0 ? ` + ${logEntries} записа от ai-log` : ""}.`,
-  )
-  lines.push(...artifactsLine(digests, digests.flatMap((digest) => digest.prompts).join(" ")))
-  for (const digest of digests) lines.push(`- ${digest.id} — ${link(digest.id)}.`)
-  lines.push("")
-  lines.push("## Резултати")
-  const results = replyLines(digests.flatMap((digest) => digest.replies))
-  if (results.length === 0) {
-    lines.push("- Няма текстов отговор от ИИ в сесията.")
-  } else {
-    for (const result of results) lines.push(`- ${result}`)
+  for (const group of groups) {
+    steps.push({
+      action: logStep(group),
+      expected: group.outcome.length > 0 ? group.outcome : "без записан резултат",
+    })
   }
-  lines.push("")
-  lines.push("## Стъпки за възпроизвеждане")
-  const steps: string[] = []
-  for (const digest of digests) {
-    const who = [
-      digest.agents[0] ? `агент ${digest.agents[0]}` : "",
-      digest.models[0] ? `модел ${digest.models[0]}` : "",
-    ]
-      .filter((value) => value.length > 0)
-      .join(", ")
-    steps.push(
-      `${steps.length + 1}. ${config.environment.harnessName} — сесия ${digest.id}${who.length > 0 ? ` (${who})` : ""}.`,
-    )
-  }
-  const nonCommand = nonCommandSummary(digests)
-  if (nonCommand.length > 0) {
-    steps.push(`${steps.length + 1}. ${nonCommand} по файловете от „Входни данни“.`)
-  }
-  for (const group of groups) steps.push(`${steps.length + 1}. ${logStep(group)}`)
-  const commandCounts = new Map<string, number>()
+  const commandCounts = new Map<string, string>()
   for (const digest of digests) {
     for (const call of digest.calls) {
       const command = callCommand(call)
       if (command === undefined) continue
       if (groups.length > 0 && call.name === "execute") continue
-      const line = `\`${command}\` → ${callOutcome(call)}`
-      commandCounts.set(line, (commandCounts.get(line) ?? 0) + 1)
+      commandCounts.set(`\`${command}\``, callOutcome(call))
     }
   }
-  for (const [line, count] of commandCounts) {
-    steps.push(`${steps.length + 1}. ${line}${count > 1 ? ` ×${count}` : ""}`)
+  for (const [action, expected] of commandCounts) steps.push({ action, expected })
+  if (steps.length === 0) {
+    steps.push({
+      action: "Няма изпълнени команди",
+      expected: `${NOT_APPLICABLE}: няма какво да се повтори`,
+    })
   }
-  if (steps.length === 0) steps.push("1. Няма изпълнени команди.")
-  lines.push(...steps)
-  lines.push("")
-  lines.push("## Покритие")
-  lines.push(
-    `- Сесии (${digests.length}): ${digests.map((digest) => digest.id).join(", ")}; заявки: ${promptTotal}; извиквания на инструменти: ${callTotal}${
-      callText.length > 0 ? ` (${callText})` : ""
-    }.`,
-  )
-  if (logEntries > 0) {
-    lines.push(
-      `- записи от ai-log: ${logEntries} → ${groups
-        .reduce((sum, group) => sum + group.count, 0)} извиквания (${groups
-        .map((group) => `${group.tool} ×${group.count}`)
-        .join(", ")}).`,
-    )
-  }
-  lines.push(`- ${globalCoverage(plans, sessions, log)}`)
-  lines.push("")
-  return lines.join("\n")
+  return steps.slice(0, MAX_STEPS)
+}
+
+interface RecordSections {
+  task: string
+  requests: string
+  context: string
+  result: string
+  usage: string
+  ownWork: string
+  verification: string
+  steps: { action: string; expected: string }[]
+  limitations: string
+}
+
+function renderRecord(
+  config: NoitConfig,
+  id: string,
+  period: string,
+  sections: RecordSections,
+): string {
+  return [
+    `# ${SECTION_B_TITLE} (${displayId(id)})`,
+    "",
+    SECTION_B_INTRO,
+    "",
+    `- Запис № и свързана карта: [${displayId(id)}; А01]`,
+    `- Дата или период и участник: ${period}; ${participantNames(config)}`,
+    "",
+    `## ${SECTION_B_GROUPS[0]}`,
+    "",
+    `- ${SECTION_B_FIELDS[0]}: ${sections.task}`,
+    `- ${SECTION_B_FIELDS[1]}: ${sections.requests}`,
+    `- ${SECTION_B_FIELDS[2]}: ${sections.context}`,
+    "",
+    `## ${SECTION_B_GROUPS[1]}`,
+    "",
+    `- ${SECTION_B_FIELDS[3]}: ${sections.result}`,
+    `- ${SECTION_B_FIELDS[4]}: ${sections.usage}`,
+    `- ${SECTION_B_FIELDS[5]}: ${sections.ownWork}`,
+    `- ${SECTION_B_FIELDS[6]}: ${sections.verification}`,
+    "",
+    `## ${SECTION_B_GROUPS[2]}`,
+    "",
+    SECTION_B_STEPS_INTRO,
+    "",
+    `| ${SECTION_B_STEPS_HEADER.join(" | ")} |`,
+    "| --- | --- | --- |",
+    ...sections.steps.map(
+      (step, index) => `| ${index + 1} | ${escapeCell(step.action)} | ${escapeCell(step.expected)} |`,
+    ),
+    "",
+    `${SECTION_B_FIELDS[7]}: ${sections.limitations}`,
+    "",
+    SECTION_B_REPRO_NOTE,
+    "",
+  ].join("\n")
+}
+
+function buildAggregateRecord(
+  plan: RecordPlan,
+  _plans: RecordPlan[],
+  _sessions: RawSession[],
+  log: LogEntry[],
+  config: NoitConfig,
+): string {
+  const digests = plan.digests
+  const id = plan.spec.id
+  const scopedIDs = new Set(digests.map((digest) => digest.id))
+  const rawGroups = groupLog(log, scopedIDs)
+  const groups = mergeGroups(rawGroups)
+  const topics = classifyTopics(digests)
+  const { total: callTotal } = toolSummary(digests)
+  const promptTotal = digests.reduce((sum, digest) => sum + digest.prompts.length, 0)
+  const files = filesText(digests)
+  const task =
+    textValue(plan.spec.task) ??
+    `Общ запис за рутинна помощ: ${digests.length} сесии, ${topics.length} теми.`
+  const topicPrompts =
+    topics.length === 0
+      ? `${NOT_APPLICABLE}: няма сесии в обхвата.`
+      : topics
+          .map((topic) => `„${topic.label}“: ${promptEssences(topic.digests)}`)
+          .join("; ")
+  const topicResults =
+    topics.length === 0
+      ? `${NOT_APPLICABLE}: няма сесии в обхвата.`
+      : topics
+          .map((topic) => `„${topic.label}“: ${topicOutcome(topic, rawGroups)}`)
+          .join("; ")
+  const topicSteps = topics.map((topic) => ({
+    action: `Тема „${topic.label}“ (${topic.digests.length} сесии)`,
+    expected: topicOutcome(topic, rawGroups),
+  }))
+  const steps = [...topicSteps, ...commandSteps(digests, groups, false)].slice(0, MAX_STEPS)
+  return renderRecord(config, id, periodText(digests), {
+    task,
+    requests: `Виж ${evidenceRef("requests", id)}. ${topicPrompts}.`,
+    context: `Виж ${evidenceRef("inputs", id)}; сесии ${digests.map((digest) => digest.id).join(", ")}; заявки: ${promptTotal}; извиквания на инструменти: ${callTotal}; ${files}`,
+    result: `Виж ${evidenceRef("outputs", id)}. ${topicResults}.`,
+    usage: files,
+    ownWork: knownText(config.manual.ownWork, MANUAL),
+    verification: verificationText(config, groups),
+    steps,
+    limitations: knownText(config.manual.limitations, MANUAL),
+  })
+}
+
+function buildTaskRecord(
+  plan: RecordPlan,
+  _plans: RecordPlan[],
+  _sessions: RawSession[],
+  log: LogEntry[],
+  config: NoitConfig,
+): string {
+  const digests = plan.digests
+  const id = plan.spec.id
+  const scopedIDs = new Set(digests.map((digest) => digest.id))
+  const groups = mergeGroups(groupLog(log, scopedIDs))
+  const { total: callTotal } = toolSummary(digests)
+  const promptTotal = digests.reduce((sum, digest) => sum + digest.prompts.length, 0)
+  const files = filesText(digests)
+  const task =
+    textValue(plan.spec.task) ??
+    (digests[0]?.prompts[0] ? compact(digests[0].prompts[0], MAX_PROMPT) : MANUAL)
+  const prompts = `${promptTotal} заявки; ${promptEssences(digests)}`
+  const results = replyEssences(digests, 240)
+  return renderRecord(config, id, periodText(digests), {
+    task,
+    requests: `Виж ${evidenceRef("requests", id)}; ${prompts}.`,
+    context: `Виж ${evidenceRef("inputs", id)}; сесии ${digests.map((digest) => digest.id).join(", ")}; извиквания на инструменти: ${callTotal}; ${files}`,
+    result: `Виж ${evidenceRef("outputs", id)}. ${results.length > 0 ? results : `${NOT_APPLICABLE}: няма текстов отговор.`}`,
+    usage: files,
+    ownWork: knownText(config.manual.ownWork, MANUAL),
+    verification: verificationText(config, groups),
+    steps: commandSteps(digests, groups, true),
+    limitations: knownText(config.manual.limitations, MANUAL),
+  })
 }
 
 function buildRecord(
@@ -1638,14 +1563,10 @@ function oneLine(value: unknown, fallback: string): string {
   return text.length > 0 ? text : fallback
 }
 
-function buildManualRecord(
-  manual: ManualRecordPlan,
-  plans: RecordPlan[],
-  config: NoitConfig,
-): string {
+function buildManualRecord(manual: ManualRecordPlan, config: NoitConfig): string {
   const record = manual.record
   const id = manual.id
-  const title = oneLine(record.title, `Ръчен запис ${id}`)
+  const title = oneLine(record.title, `Ръчен запис ${displayId(id)}`)
   const task = oneLine(record.task, "")
   const taskText =
     task.length > 0 && !isUnknown(task)
@@ -1654,73 +1575,46 @@ function buildManualRecord(
   const sessions = Array.isArray(record.sessionIDs)
     ? record.sessionIDs.filter((value): value is string => typeof value === "string" && value.length > 0)
     : []
-
-  const coverBy = new Map<string, string[]>()
-  for (const plan of plans) {
-    for (const digest of plan.digests) {
-      const list = coverBy.get(digest.id) ?? []
-      if (!list.includes(plan.spec.id)) list.push(plan.spec.id)
-      coverBy.set(digest.id, list)
-    }
-  }
-
-  const lines = [header(`Дневник ${id}: ${title}`, config)]
-  lines.push(`> Ръчен запис: въведен от участника (извън автоматичното каптиране на ${config.environment.harnessName}).`)
-  lines.push("")
-  lines.push("## Задача")
-  lines.push(`- ${taskText}`)
-  lines.push("")
-  lines.push("## Входни данни")
-  lines.push(
-    `- Ръчен запис ${id}: „${title}“; статус: ${record.status === "closed" ? "затворен" : "отворен"}.`,
-  )
-  lines.push(
-    `- Период: ${oneLine(record.startedAt, UNKNOWN)} → ${oneLine(record.endedAt, UNKNOWN)}.`,
-  )
+  const period = `${oneLine(record.startedAt, UNKNOWN)} → ${oneLine(record.endedAt, UNKNOWN)}`
+  const steps: { action: string; expected: string }[] = [
+    {
+      action: `Ръчен запис ${displayId(id)} „${compact(title, MAX_PROMPT)}“`,
+      expected: "въведен от участника",
+    },
+  ]
+  if (task.length > 0) steps.push({ action: `Задача: ${compact(task, MAX_REPLY_LINE)}`, expected: "описанието на задачата" })
   if (sessions.length === 0) {
-    lines.push(`- Сесии: няма — записът е изцяло ръчен (извън ${config.environment.harnessName}).`)
+    steps.push({
+      action: `Изпълнете описаните от участника действия в съответния ИИ инструмент извън ${config.environment.harnessName}`,
+      expected: "резултатите се отчитат ръчно",
+    })
   } else {
     for (const sessionID of sessions) {
-      const covering = coverBy.get(sessionID)
-      if (covering !== undefined && covering.length > 0) {
-        const refs = covering.map((candidate) => `[${candidate}](./records-${candidate}.md)`).join(", ")
-        lines.push(
-          `- Сесия ${sessionID}: обхваната в запис ${refs} — съдържанието на сесията не се дублира тук.`,
-        )
-      } else {
-        lines.push(
-          `- Сесия ${sessionID}: не е сред внесените в .noit/raw/sessions; записът остава ръчен.`,
-        )
-      }
+      steps.push({ action: `Сесия ${sessionID} — виж ${evidenceRef("inputs", id)}`, expected: "каптираните входни данни" })
     }
   }
-  lines.push("")
-  lines.push("## Резултати")
-  lines.push(
-    record.status === "closed"
-      ? `- Ръчен запис ${id}: приключен на ${oneLine(record.endedAt, UNKNOWN)}; резултатите са отчетени от участника.`
-      : `- Ръчен запис ${id}: отворен; резултатите се отчитат от участника при завършване.`,
-  )
-  lines.push("")
-  lines.push("## Стъпки за възпроизвеждане")
-  const steps: string[] = []
-  steps.push(`Ръчен запис ${id} „${compact(title, MAX_PROMPT)}“ — въведен от участника.`)
-  if (task.length > 0) steps.push(`Задача: ${compact(task, MAX_REPLY_LINE)}.`)
-  if (sessions.length === 0) {
-    steps.push(`Изпълнете описаните от участника действия в съответния ИИ инструмент извън ${config.environment.harnessName}.`)
-  } else {
-    for (const sessionID of sessions) {
-      const covering = coverBy.get(sessionID)
-      if (covering !== undefined && covering.length > 0) {
-        steps.push(`Сесия ${sessionID} — виж запис ${covering.join(", ")}.`)
-      } else {
-        steps.push(`Сесия ${sessionID} — няма внесен запис; приложете ръчно описаните действия.`)
-      }
-    }
-  }
-  steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`))
-  lines.push("")
-  return lines.join("\n")
+  return renderRecord(config, id, period, {
+    task: taskText,
+    requests:
+      sessions.length > 0
+        ? `Виж ${evidenceRef("requests", id)}; „${title}“.`
+        : `Ръчен запис „${title}“; ${NOT_APPLICABLE}: няма каптирувани заявки.`,
+    context:
+      sessions.length > 0
+        ? `Виж ${evidenceRef("inputs", id)}; сесии ${sessions.join(", ")}.`
+        : `Ръчен запис, въведен извън каптирането на ${config.environment.harnessName}; ${NOT_APPLICABLE}: няма входни файлове.`,
+    result:
+      sessions.length > 0
+        ? `Виж ${evidenceRef("outputs", id)}; ${record.status === "closed" ? `записът е приключен на ${oneLine(record.endedAt, UNKNOWN)}` : "записът е отворен"}.`
+        : record.status === "closed"
+          ? `Ръчен запис ${displayId(id)}: приключен на ${oneLine(record.endedAt, UNKNOWN)}; резултатите са отчетени от участника.`
+          : `Ръчен запис ${displayId(id)}: отворен; резултатите се отчитат от участника при завършване.`,
+    usage: title,
+    ownWork: knownText(config.manual.ownWork, MANUAL),
+    verification: knownText(config.manual.verification, MANUAL),
+    steps: steps.slice(0, MAX_STEPS),
+    limitations: knownText(config.manual.limitations, MANUAL),
+  })
 }
 
 async function sha256(file: string): Promise<string> {
@@ -1836,9 +1730,39 @@ export async function runExport(
   const sessions = await readRawSessions(ctx)
   const log = await readLog(ctx)
 
-  await generateRequests(sessions, collector, written, requestsDir, config)
-  await generateOutputs(sessions, collector, written, outputsDir, config)
-  await generateInputs(sessions, log, collector, written, inputsDir, config)
+  const digests = new Map<string, SessionDigest>()
+  for (const session of sessions) {
+    digests.set(session.id, digestSession(session, config.project.directory))
+  }
+  const manualRecords = await readRecords(ctx)
+  const usedIds = new Set<string>()
+  for (const spec of config.export.records) {
+    if (typeof spec.id === "string" && spec.id.length > 0) usedIds.add(spec.id)
+  }
+  const manualPlans = planManualRecords(manualRecords, usedIds)
+  const plans = planRecords(
+    config,
+    sessions,
+    digests,
+    manualPlans.map((plan) => plan.id),
+  )
+  const recordIds = [...plans.map((plan) => plan.spec.id), ...manualPlans.map((plan) => plan.id)]
+  const sessionById = new Map(sessions.map((session) => [session.id, session]))
+  const targets: EvidenceTarget[] = []
+  for (const plan of plans) {
+    targets.push({
+      id: plan.spec.id,
+      sessions: plan.digests
+        .map((digest) => sessionById.get(digest.id))
+        .filter((session): session is RawSession => session !== undefined),
+    })
+  }
+  for (const manual of manualPlans) {
+    const ids = Array.isArray(manual.record.sessionIDs) ? manual.record.sessionIDs : []
+    targets.push({ id: manual.id, sessions: sessions.filter((session) => ids.includes(session.id)) })
+  }
+
+  await writeEvidencePackages(base, targets, log, collector, written, config)
   await generateChanges(ctx, collector, written, changesDir, config)
   await generateTests(log, collector, written, testsDir, config)
 
@@ -1846,7 +1770,7 @@ export async function runExport(
     await writeRedacted(
       collector,
       path.join(base, "karta-A01.md"),
-      generateKarta(config, sessions.length > 0, sessions),
+      generateKarta(config, sessions.length > 0, sessions, recordIds),
       written,
     )
     const tools = (Array.isArray(config.export.tools) ? config.export.tools : []).filter(
@@ -1864,7 +1788,7 @@ export async function runExport(
         await writeRedacted(
           collector,
           path.join(base, `karta-${tool.id}.md`),
-          generateToolKarta(config, tool),
+          generateToolKarta(config, recordIds, tool),
           written,
         )
       }
@@ -1872,28 +1796,12 @@ export async function runExport(
       await writeRedacted(
         collector,
         path.join(base, "karta-A02.md"),
-        generateToolKarta(config),
+        generateToolKarta(config, recordIds),
         written,
       )
     }
   }
 
-  const digests = new Map<string, SessionDigest>()
-  for (const session of sessions) {
-    digests.set(session.id, digestSession(session, config.project.directory))
-  }
-  const manualRecords = await readRecords(ctx)
-  const usedIds = new Set<string>()
-  for (const spec of config.export.records) {
-    if (typeof spec.id === "string" && spec.id.length > 0) usedIds.add(spec.id)
-  }
-  const manualPlans = planManualRecords(manualRecords, usedIds)
-  const plans = planRecords(
-    config,
-    sessions,
-    digests,
-    manualPlans.map((plan) => plan.id),
-  )
   for (const plan of plans) {
     await writeRedacted(
       collector,
@@ -1906,7 +1814,7 @@ export async function runExport(
     await writeRedacted(
       collector,
       path.join(base, `records-${manual.id}.md`),
-      buildManualRecord(manual, plans, config),
+      buildManualRecord(manual, config),
       written,
     )
   }
@@ -1923,7 +1831,7 @@ export async function runExport(
   await writeRedacted(
     collector,
     path.join(base, "section-V.md"),
-    generateSectionV(config, sessions, written, base),
+    generateSectionV(config, written, base, recordIds),
     written,
   )
 

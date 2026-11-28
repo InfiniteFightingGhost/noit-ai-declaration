@@ -320,7 +320,7 @@ export default Plugin.define({
       editor.add({
         name: "export",
         description:
-          "Export the NOIT AI declaration as Markdown into .noit/export/AI/ (requests, outputs, inputs, changes, tests, karta-A01.md, records-B01.md, section-V.md, declaration.md, checklist.md, manifest.json, redaction-report.json).",
+          "Export the official NOIT Приложение 5 package as Markdown into .noit/export/AI/ (requests/B*.txt, outputs/B*.txt, inputs/B*.txt, changes, tests, karta-A01.md, records-B*.md, section-V.md [Раздел В], declaration.md, checklist.md, manifest.json, redaction-report.json).",
         input: toolInput({
           type: "object",
           properties: { force: { type: "boolean", description: "Overwrite existing export files." } },
