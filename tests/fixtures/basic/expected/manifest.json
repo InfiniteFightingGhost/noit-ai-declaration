@@ -1,0 +1,84 @@
+{
+  "generatedAt": "2025-01-01T00:00:00.000Z",
+  "project": "Test Project",
+  "directory": "/tmp/noit-golden-test",
+  "plugin": "noit-ai-declaration@0.1.0",
+  "opencodeVersion": "0.0.0-test",
+  "sessions": [
+    "ses_abc123",
+    "ses_def456"
+  ],
+  "redactions": 0,
+  "files": [
+    {
+      "path": "changes/index.md",
+      "bytes": 295,
+      "sha256": "f47a53133c0074787c489c05dc3069f39f40b32410dfa3ee4a988c4d05b38dc1"
+    },
+    {
+      "path": "changes/working.diff",
+      "bytes": 97,
+      "sha256": "5a8982af5b49ddb71d6025d7f6bac9d32cb0ea58ba093b98e816678d703e53a4"
+    },
+    {
+      "path": "checklist.md",
+      "bytes": 2868,
+      "sha256": "508ac48866a60bbd0ea56a73ca1bd84cd5231a10313ff50e223ef2f39a6f0f6b"
+    },
+    {
+      "path": "declaration.md",
+      "bytes": 2239,
+      "sha256": "7cece1aff3d7a930c1488fac95709759c58dd661b0a49f05c04f4baa9167b79f"
+    },
+    {
+      "path": "inputs/index.md",
+      "bytes": 761,
+      "sha256": "9b92014dbd95fe4614ff0635dd32d302ebef4a4bcb77155508c356136e489c13"
+    },
+    {
+      "path": "karta-A01.md",
+      "bytes": 4125,
+      "sha256": "89ac81f5db23aab6a4f1b5a371a0b159b0e701e9b4076ddb1c784c69f83c93ab"
+    },
+    {
+      "path": "karta-A02.md",
+      "bytes": 4627,
+      "sha256": "b9e1d42557fd2ad3299f7cbb7d3f72772bfb61702a62bc0f7d113f880f6a2f41"
+    },
+    {
+      "path": "outputs/index.md",
+      "bytes": 487,
+      "sha256": "e13af7df7d649a712867d802db4b9705251d916525ed920f02221a21fbb88024"
+    },
+    {
+      "path": "records-B01.md",
+      "bytes": 1297,
+      "sha256": "6bc1167aa160cf1dc6bfa7d670b86d3be31eae2c22c9744d9c24b308e519b4ba"
+    },
+    {
+      "path": "records-B02.md",
+      "bytes": 1187,
+      "sha256": "d403fee4dc54ff115329c2f08a2fe81956fd4c934f75f1d9eb53d93cfe75d2ed"
+    },
+    {
+      "path": "redaction-report.json",
+      "bytes": 225,
+      "sha256": "cd7df8ca9320a499ba7c5fc59da200b30639ba58d5d14bb806cc12ff1c5619ec"
+    },
+    {
+      "path": "requests/index.md",
+      "bytes": 488,
+      "sha256": "3fe1bfe4cd0f1cf93a785396edb8f7f731aca3f9cae81dc6acbec2725e969e1c"
+    },
+    {
+      "path": "section-V.md",
+      "bytes": 1035,
+      "sha256": "cc783ee0d6b89b329c658e9c215111bb9dc8f3c10086c4ca4aacdd30b9721a49"
+    },
+    {
+      "path": "tests/limitations.md",
+      "bytes": 445,
+      "sha256": "9fc1ad8fedf1c7ed7045006e9f68a0fffce29f06f9b51f07466e89f0cc449255"
+    }
+  ]
+}

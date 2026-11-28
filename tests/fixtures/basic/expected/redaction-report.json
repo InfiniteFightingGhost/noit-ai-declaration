@@ -1,0 +1,7 @@
+{
+  "generatedAt": "2025-01-01T00:00:00.000Z",
+  "project": "Test Project",
+  "total": 0,
+  "findings": [],
+  "note": "Суровите .noit/ai-log.jsonl и .noit/raw/ не се редактират и са в .gitignore."
+}

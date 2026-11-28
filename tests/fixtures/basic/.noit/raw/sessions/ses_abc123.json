@@ -1,0 +1,29 @@
+{
+  "session": {
+    "title": "Test Session One"
+  },
+  "messages": [
+    {
+      "type": "user",
+      "text": "Please help me test the export pipeline."
+    },
+    {
+      "type": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "I will help you test the export pipeline."
+        },
+        {
+          "type": "tool",
+          "name": "bash",
+          "state": {
+            "input": {
+              "command": "npm test"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

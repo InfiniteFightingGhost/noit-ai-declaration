@@ -6,6 +6,11 @@
   "type": "module",
   "main": "index.ts",
   "exports": "./index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
   "files": [
     "index.ts",
     "config.ts",
@@ -28,5 +33,9 @@
     "type": "git",
     "url": "https://github.com/InfiniteFightingGhost/noit-ai-declaration.git"
   },
-  "author": "InfiniteFightingGhost"
+  "author": "InfiniteFightingGhost",
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
 }

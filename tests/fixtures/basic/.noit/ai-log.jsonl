@@ -1,0 +1,3 @@
+{"ts": "2025-01-01T00:00:00.000Z", "type": "session", "sessionID": "ses_abc123", "status": "completed"}
+{"ts": "2025-01-01T00:00:01.000Z", "type": "tool", "sessionID": "ses_abc123", "tool": "bash", "input": {"command": "npm test"}, "status": "completed"}
+{"ts": "2025-01-01T00:00:02.000Z", "type": "tool", "sessionID": "ses_abc123", "tool": "bash", "input": {"command": "npm run build"}, "status": "completed"}

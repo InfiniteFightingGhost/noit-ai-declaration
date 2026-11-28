@@ -1,0 +1,33 @@
+{
+  "schema": "noit-config/2",
+  "project": {
+    "name": "Test Project",
+    "directory": "{{PROJECT_DIRECTORY}}"
+  },
+  "environment": {
+    "opencodeVersion": "0.0.0-test",
+    "plugin": "noit-ai-declaration",
+    "pluginVersion": "0.1.0"
+  },
+  "export": {
+    "records": [
+      {
+        "id": "B01",
+        "title": "Test Session Record",
+        "task": "Test the export pipeline",
+        "sessionIDs": ["ses_abc123"]
+      }
+    ],
+    "includeKarta": true,
+    "includeDeclaration": true,
+    "public": false,
+    "tools": []
+  },
+  "backfill": {
+    "sync": false,
+    "limit": 100,
+    "concurrency": 4,
+    "projectId": "{{PROJECT_ID}}",
+    "directory": "{{PROJECT_DIRECTORY}}"
+  }
+}

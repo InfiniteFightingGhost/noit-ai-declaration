@@ -1,0 +1,10 @@
+
+### src/example.ts
+
+```diff
+--- a/src/example.ts
++++ b/src/example.ts
+@@ -1 +1 @@
+-old
++new
+```

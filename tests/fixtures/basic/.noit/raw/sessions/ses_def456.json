@@ -1,0 +1,20 @@
+{
+  "session": {
+    "title": "Test Session Two"
+  },
+  "messages": [
+    {
+      "type": "user",
+      "text": "Run the tests again."
+    },
+    {
+      "type": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Running the tests."
+        }
+      ]
+    }
+  ]
+}
