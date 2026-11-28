@@ -121,14 +121,9 @@ function normalizeListedPath(value: string): string {
 
 function extractRelativeReferences(text: string): string[] {
   const found = new Set<string>()
-  for (const match of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+  for (const match of text.matchAll(/[Вв]иж\s+\[[^\]]*\]\(\s*([^)\s]+)\s*\)/g)) {
     const target = match[1].trim()
     if (target.length === 0 || target.startsWith("#")) continue
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue
-    found.add(normalizeListedPath(target))
-  }
-  for (const match of text.matchAll(/`([^`\s]+\.(?:txt|md|json|diff|csv|ts|js|py|html|pdf))`/g)) {
-    const target = match[1].trim()
     if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue
     found.add(normalizeListedPath(target))
   }

@@ -195,6 +195,71 @@ describe("runExport golden", () => {
     expect(sectionB?.detail).toContain("requests/missing.txt")
   })
 
+  it("checker ignores filenames quoted from the transcript", async () => {
+    const ctx = createFakeContext(TMP)
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const recordFile = path.join(EXPORT, "records-B01.md")
+    const record = await fs.readFile(recordFile, "utf8")
+    await fs.writeFile(
+      recordFile,
+      record.replace(
+        "„I will help you test the export pipeline.“",
+        "„I will help you test the export pipeline; see [CONTRIBUTING.md](CONTRIBUTING.md) and `docs/optimizations.md`. “",
+      ),
+      "utf8",
+    )
+
+    const result = await runCheck(ctx, config)
+    expect(result.passed).toBe(true)
+    const sectionB = result.items.find((item) => item.id === "section-b")
+    expect(sectionB?.passed).toBe(true)
+  })
+
+  it("checker rejects a deliberate broken reference", async () => {
+    const ctx = createFakeContext(TMP)
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const recordFile = path.join(EXPORT, "records-B01.md")
+    const record = await fs.readFile(recordFile, "utf8")
+    await fs.writeFile(
+      recordFile,
+      record.replace(
+        "Виж [requests/B01.txt](requests/B01.txt)",
+        "Виж [requests/missing.txt](requests/missing.txt)",
+      ),
+      "utf8",
+    )
+
+    const result = await runCheck(ctx, config)
+    expect(result.passed).toBe(false)
+    const sectionB = result.items.find((item) => item.id === "section-b")
+    expect(sectionB?.passed).toBe(false)
+    expect(sectionB?.detail).toContain("requests/missing.txt")
+  })
+
+  it("checker rejects a broken path in a Раздел В table row", async () => {
+    const ctx = createFakeContext(TMP)
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const sectionFile = path.join(EXPORT, "section-V.md")
+    const section = await fs.readFile(sectionFile, "utf8")
+    await fs.writeFile(
+      sectionFile,
+      section.replace("`requests/B01.txt`", "`requests/missing.txt`"),
+      "utf8",
+    )
+
+    const result = await runCheck(ctx, config)
+    expect(result.passed).toBe(false)
+    const sectionC = result.items.find((item) => item.id === "section-c")
+    expect(sectionC?.passed).toBe(false)
+    expect(sectionC?.detail).toContain("requests/missing.txt")
+  })
+
   it("redacts secrets in the packaged evidence with labelled placeholders", async () => {
     const ctx = createFakeContext(TMP)
     const secret = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345"
