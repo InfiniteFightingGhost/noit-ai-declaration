@@ -1019,11 +1019,18 @@ function planRecords(
   config: NoitConfig,
   sessions: RawSession[],
   digests: Map<string, SessionDigest>,
+  manualRecords: RecordEntry[],
   manualIds: string[],
 ): RecordPlan[] {
   const claimed = new Set<string>()
   for (const spec of config.export.records) {
     for (const id of spec.sessionIDs) claimed.add(id)
+  }
+  for (const record of manualRecords) {
+    if (!Array.isArray(record.sessionIDs)) continue
+    for (const id of record.sessionIDs) {
+      if (typeof id === "string" && id.length > 0) claimed.add(id)
+    }
   }
   const substantial = new Set(
     sessions
@@ -1727,8 +1734,18 @@ export async function runExport(
   const inputsDir = path.join(base, "inputs")
   const changesDir = path.join(base, "changes")
   const testsDir = path.join(base, "tests")
-  for (const dir of [base, requestsDir, outputsDir, inputsDir, changesDir, testsDir]) {
+  await ensureDir(base)
+  // Re-runs must not leave evidence from a previous record set behind: the
+  // manifest and Раздел В describe only the current run.
+  for (const dir of [requestsDir, outputsDir, inputsDir, changesDir, testsDir]) {
+    await fs.rm(dir, { recursive: true, force: true })
     await ensureDir(dir)
+  }
+  const generatedTopLevel = [/^karta-A.*\.md$/i, /^records-B.*\.md$/i, /^declaration\.md$/i, /^section-V\.md$/i]
+  for (const entry of await fs.readdir(base, { withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    if (!generatedTopLevel.some((pattern) => pattern.test(entry.name))) continue
+    await fs.rm(path.join(base, entry.name), { force: true })
   }
 
   const written: string[] = []
@@ -1751,6 +1768,7 @@ export async function runExport(
     config,
     sessions,
     digests,
+    manualRecords,
     manualPlans.map((plan) => plan.id),
   )
   const recordIds = [...plans.map((plan) => plan.spec.id), ...manualPlans.map((plan) => plan.id)]

@@ -218,6 +218,42 @@ describe("runExport golden", () => {
     expect(report.total).toBeGreaterThan(0)
   })
 
+  it("re-exports without stale evidence and lists every current file in Раздел В", async () => {
+    const ctx = createFakeContext(TMP)
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const first = await listFiles(EXPORT)
+    expect(first).toContain("requests/B02.txt")
+    expect(first).toContain("records-B02.md")
+
+    config.export.records = [
+      { id: "B01", title: "Only record", task: "Only record", sessionIDs: ["ses_abc123", "ses_def456"] },
+    ]
+    await fs.writeFile(path.join(TMP, ".noit", "records", "index.json"), "[]", "utf8")
+    await runExport(ctx, config)
+
+    const files = await listFiles(EXPORT)
+    for (const stale of ["requests/B02.txt", "outputs/B02.txt", "inputs/B02.txt", "records-B02.md"]) {
+      expect(files, stale).not.toContain(stale)
+    }
+
+    const section = await fs.readFile(path.join(EXPORT, "section-V.md"), "utf8")
+    for (const rel of files) {
+      if (/\/index\.md$/.test(rel)) continue
+      const isInventory =
+        /^(?:requests|outputs|inputs|changes|tests)\//.test(rel) ||
+        /^karta-A.*\.md$/.test(rel) ||
+        /^records-B.*\.md$/.test(rel) ||
+        rel === "declaration.md"
+      if (!isInventory) continue
+      expect(section, rel).toContain(`\`${rel}\``)
+    }
+
+    const result = await runCheck(ctx, config)
+    expect(result.passed).toBe(true)
+  })
+
   it("checker scans .txt evidence for secrets", async () => {
     const ctx = createFakeContext(TMP)
     const config = await loadConfig(ctx)
@@ -264,5 +300,36 @@ describe("runExport golden", () => {
     const item = result.items.find((entry) => entry.id === "main-form")
     expect(item?.passed).toBe(false)
     expect(item?.detail).toContain("таблицата на областите")
+  })
+
+  it("does not add an auto record for a session covered by a manual record", async () => {
+    const ctx = createFakeContext(TMP)
+    const sessionFile = path.join(TMP, ".noit", "raw", "sessions", "ses_def456.json")
+    const session = {
+      session: { title: "Test Session Two" },
+      messages: [
+        { type: "user", text: "Do the work." },
+        {
+          type: "assistant",
+          content: Array.from({ length: 5 }, (_, index) => ({
+            type: "tool",
+            name: "bash",
+            state: { status: "completed", input: { command: `echo step-${index}` } },
+          })),
+        },
+      ],
+    }
+    await fs.writeFile(sessionFile, JSON.stringify(session, null, 2), "utf8")
+
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const files = await listFiles(EXPORT)
+    expect(files).toContain("records-B02.md")
+    expect(files).toContain("requests/B02.txt")
+    expect(files).not.toContain("records-B03.md")
+    expect(files).not.toContain("requests/B03.txt")
+    const section = await fs.readFile(path.join(EXPORT, "section-V.md"), "utf8")
+    expect(section).not.toContain("requests/B03.txt")
   })
 })
