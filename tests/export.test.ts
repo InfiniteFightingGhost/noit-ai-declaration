@@ -217,4 +217,52 @@ describe("runExport golden", () => {
     ) as { total: number }
     expect(report.total).toBeGreaterThan(0)
   })
+
+  it("checker scans .txt evidence for secrets", async () => {
+    const ctx = createFakeContext(TMP)
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const evidence = path.join(EXPORT, "requests", "B01.txt")
+    const secret = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+    await fs.writeFile(evidence, `${await fs.readFile(evidence, "utf8")}\n${secret}\n`, "utf8")
+
+    const result = await runCheck(ctx, config)
+    expect(result.passed).toBe(false)
+    const secrets = result.items.find((item) => item.id === "secrets")
+    expect(secrets?.passed).toBe(false)
+    expect(secrets?.detail).toContain("requests/B01.txt")
+  })
+
+  it("checker rejects duplicate or renumbered Раздел В ids", async () => {
+    const ctx = createFakeContext(TMP)
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const sectionFile = path.join(EXPORT, "section-V.md")
+    const section = await fs.readFile(sectionFile, "utf8")
+    await fs.writeFile(sectionFile, section.replace("| В02 |", "| В01 |"), "utf8")
+
+    const result = await runCheck(ctx, config)
+    expect(result.passed).toBe(false)
+    const item = result.items.find((entry) => entry.id === "section-c")
+    expect(item?.passed).toBe(false)
+    expect(item?.detail).toContain("очаква се „В02“")
+  })
+
+  it("checker rejects a declaration without the area table header", async () => {
+    const ctx = createFakeContext(TMP)
+    const config = await loadConfig(ctx)
+    await runExport(ctx, config)
+
+    const declarationFile = path.join(EXPORT, "declaration.md")
+    const declaration = await fs.readFile(declarationFile, "utf8")
+    await fs.writeFile(declarationFile, declaration.replace("| Област на използване | Да | Не |\n", ""), "utf8")
+
+    const result = await runCheck(ctx, config)
+    expect(result.passed).toBe(false)
+    const item = result.items.find((entry) => entry.id === "main-form")
+    expect(item?.passed).toBe(false)
+    expect(item?.detail).toContain("таблицата на областите")
+  })
 })

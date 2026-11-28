@@ -13,6 +13,7 @@ import {
 import { scanSecrets } from "./redact.ts"
 import {
   AREA_ROWS,
+  AREA_TABLE_HEADER,
   DECLARATIONS_PARAGRAPH,
   SECTION_A_FIELDS,
   SECTION_A_GROUPS,
@@ -78,6 +79,8 @@ const RECORD_BLOCKS = SECTION_B_GROUPS
 const RECORD_FIELD_LABELS = SECTION_B_FIELDS
 
 const RECORD_STEPS_HEADER = SECTION_B_STEPS_HEADER.join(" | ")
+
+const TEXT_EVIDENCE_RE = /\.(?:md|markdown|json|jsonl|txt|text|diff|patch|log|csv|ya?ml|html?|xml)$/i
 
 interface AreaRow {
   area: string
@@ -336,9 +339,14 @@ function recordSegments(text: string, fallbackId: string): { id: string; text: s
   return [...merged.entries()].map(([id, value]) => ({ id, text: value }))
 }
 
-function parsePathTable(text: string): { present: boolean; paths: string[] } {
+interface PathTableRow {
+  id: string
+  path: string
+}
+
+function parsePathTable(text: string): { present: boolean; rows: PathTableRow[]; paths: string[] } {
   const lines = text.split(/\r?\n/)
-  const paths: string[] = []
+  const rows: PathTableRow[] = []
   let present = false
   for (const line of lines) {
     const cells = splitTableRow(line)
@@ -354,13 +362,15 @@ function parsePathTable(text: string): { present: boolean; paths: string[] } {
     }
     if (cells.length === 0) break
     if (isSeparatorRow(cells)) continue
+    const id = cells[0].replace(/`/g, "").trim()
     let value = cells[1].replace(/`/g, "").trim()
     value = value.replace(/^\[/, "").replace(/\]$/, "")
     value = value.replace(/^AI\//, "")
     if (value.length === 0 || /^добавете$/i.test(value)) continue
-    paths.push(value)
+    rows.push({ id, path: value })
   }
-  return { present, paths: [...new Set(paths)] }
+  const paths = [...new Set(rows.map((row) => row.path))]
+  return { present, rows, paths }
 }
 
 function notApplicableDocumented(text: string | undefined): boolean {
@@ -650,6 +660,7 @@ export async function runCheck(
       "Долуподписаният",
       "ЕГН",
       "Използвал съм средства с ИИ за:",
+      `| ${AREA_TABLE_HEADER.join(" | ")} |`,
       DECLARATIONS_PARAGRAPH,
       "| Име на участника | Дата | Подпис |",
       "Подписват всички участници",
@@ -658,6 +669,11 @@ export async function runCheck(
       if (!declarationText.includes(marker)) {
         mainFormProblems.push(`declaration.md: липсва „${marker.slice(0, 60)}“`)
       }
+    }
+    if (areaRows.length !== AREA_ROWS.length) {
+      mainFormProblems.push(
+        `declaration.md: таблицата на областите трябва да има ${AREA_ROWS.length} реда, намерени ${areaRows.length}`,
+      )
     }
     for (const area of AREA_ROWS) {
       if (!declarationText.includes(area)) {
@@ -842,7 +858,11 @@ export async function runCheck(
       }
     }
   }
-  let pathTable: { present: boolean; paths: string[] } = { present: false, paths: [] }
+  let pathTable: { present: boolean; rows: PathTableRow[]; paths: string[] } = {
+    present: false,
+    rows: [],
+    paths: [],
+  }
   if (sectionVText !== undefined) pathTable = parsePathTable(sectionVText)
   if (!pathTable.present) {
     if (sessionsExist) {
@@ -852,28 +872,41 @@ export async function runCheck(
           : "section-V.md: липсва таблица с относителни пътища",
       )
     }
-  } else if (pathTable.paths.length === 0) {
-    if (sessionsExist) sectionProblems.push("section-V.md: таблицата с относителни пътища е празна")
   } else {
-    for (const entry of pathTable.paths) {
-      const value = entry.trim()
-      if (value.length === 0) continue
-      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
-        sectionProblems.push(`section-V.md: ${value} (външен URL, не е относителен път)`)
+    for (let index = 0; index < pathTable.rows.length; index += 1) {
+      const row = pathTable.rows[index]
+      const expected = `В${String(index + 1).padStart(2, "0")}`
+      if (!/^В\d{2,}$/.test(row.id)) {
+        sectionProblems.push(`section-V.md: ред ${index + 1} е с невалиден № „${row.id}“`)
         continue
       }
-      if (/^[A-Za-z]:[\\/]/.test(value) || path.isAbsolute(value)) {
-        sectionProblems.push(`section-V.md: ${value} (абсолютен път)`)
-        continue
+      if (row.id !== expected) {
+        sectionProblems.push(`section-V.md: ред ${index + 1} е с № „${row.id}“, очаква се „${expected}“`)
       }
-      const normalized = normalizeListedPath(value)
-      const resolved = path.resolve(base, normalized)
-      if (!isWithin(base, resolved)) {
-        sectionProblems.push(`section-V.md: ${value} (извън директорията за експорт)`)
-        continue
-      }
-      if (!(await exists(resolved))) {
-        sectionProblems.push(`section-V.md: ${value} (липсва спрямо директорията за експорт)`)
+    }
+    if (pathTable.paths.length === 0) {
+      if (sessionsExist) sectionProblems.push("section-V.md: таблицата с относителни пътища е празна")
+    } else {
+      for (const entry of pathTable.paths) {
+        const value = entry.trim()
+        if (value.length === 0) continue
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+          sectionProblems.push(`section-V.md: ${value} (външен URL, не е относителен път)`)
+          continue
+        }
+        if (/^[A-Za-z]:[\\/]/.test(value) || path.isAbsolute(value)) {
+          sectionProblems.push(`section-V.md: ${value} (абсолютен път)`)
+          continue
+        }
+        const normalized = normalizeListedPath(value)
+        const resolved = path.resolve(base, normalized)
+        if (!isWithin(base, resolved)) {
+          sectionProblems.push(`section-V.md: ${value} (извън директорията за експорт)`)
+          continue
+        }
+        if (!(await exists(resolved))) {
+          sectionProblems.push(`section-V.md: ${value} (липсва спрямо директорията за експорт)`)
+        }
       }
     }
   }
@@ -1106,7 +1139,7 @@ export async function runCheck(
   const scanned = await collectFiles(base)
   for (const error of scanned.errors) secretProblems.push(`директория недостъпна: ${error}`)
   for (const file of scanned.files) {
-    if (!/\.(?:md|json)$/i.test(file)) continue
+    if (!TEXT_EVIDENCE_RE.test(file)) continue
     let text: string
     try {
       text = await fs.readFile(file, "utf8")
