@@ -16,7 +16,7 @@
     "documentation": "непознато",
     "aiAsFunctionality": "неприложимо",
     "model": "не се предоставят от доставчика",
-    "provider": "opencode",
+    "provider": "{{HARNESS_NAME}}",
     "settings": "неприложимо",
     "environment": "непознато",
     "access": "непознато",

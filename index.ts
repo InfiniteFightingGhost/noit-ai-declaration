@@ -439,7 +439,7 @@ export default Plugin.define({
               `Проект: ${current.project.name} (${current.project.directory})`,
               `ID на проекта: ${current.backfill.projectId ?? UNKNOWN}`,
               `Обхват на backfill: ${current.backfill.scope}, източник: ${backfill?.source ?? UNKNOWN}`,
-              `opencode: ${current.environment.opencodeVersion}, плъгин: ${current.environment.plugin}@${current.environment.pluginVersion}`,
+              `${current.environment.harnessName}: ${current.environment.harnessVersion}, плъгин: ${current.environment.plugin}@${current.environment.pluginVersion}`,
               `Backfill: installedAt=${backfill?.installedAt ?? UNKNOWN}, lastBackfill=${backfill?.lastBackfill ?? UNKNOWN}, imported=${backfill?.imported.length ?? 0}`,
               `Сесии в .noit/raw/sessions: ${sessions}`,
               `Записи в дневника: ${log.length}`,

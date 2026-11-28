@@ -8,7 +8,10 @@ export interface ProjectInfo {
 }
 
 export interface EnvironmentInfo {
-  opencodeVersion: string
+  harnessName: string
+  harnessVersion: string
+  /** @deprecated Use harnessVersion; kept so existing configs keep loading. */
+  opencodeVersion?: string
   plugin: string
   pluginVersion: string
 }

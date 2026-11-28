@@ -226,7 +226,7 @@ function header(title: string, config: NoitConfig): string {
     `- Проект: ${config.project.name}`,
     `- Директория: ${config.project.directory}`,
     `- Генерирано: ${new Date().toISOString()}`,
-    `- Плъгин: ${config.environment.plugin}@${config.environment.pluginVersion} (opencode ${config.environment.opencodeVersion})`,
+    `- Плъгин: ${config.environment.plugin}@${config.environment.pluginVersion} (${config.environment.harnessName} ${config.environment.harnessVersion})`,
     "",
   ].join("\n")
 }
@@ -473,10 +473,10 @@ function generateKarta(
     "",
     "## Идентификация на инструмента",
     "",
-    "- Име на инструмента: opencode",
+    `- Име на инструмента: ${config.environment.harnessName}`,
     "- Идентификатор в декларацията: A01",
     `- Доставчик/разработчик: ${known(config.manual.provider)}`,
-    `- Версия на инструмента: opencode ${config.environment.opencodeVersion} (от плъгина и внесените сесии)`,
+    `- Версия на инструмента: ${config.environment.harnessName} ${config.environment.harnessVersion} (от плъгина и внесените сесии)`,
     `- Дата на инсталиране/достъп: ${MANUAL}`,
     "",
     "## Начин и условия на достъп",
@@ -506,7 +506,7 @@ function generateKarta(
     "## Среда и модел",
     "",
     `- Среда и зависимости: ${known(config.manual.environment)}`,
-    `- Версия на opencode: ${config.environment.opencodeVersion} (от плъгина и внесените сесии)`,
+    `- Версия на ${config.environment.harnessName}: ${config.environment.harnessVersion} (от плъгина и внесените сесии)`,
     `- Модели, използвани в сесиите: ${listOrManual(models)}`,
     `- Агенти, използвани в сесиите: ${listOrManual(agents)}`,
     "",
@@ -554,7 +554,7 @@ function generateKarta(
     "- [Декларация](./declaration.md)",
     "- [Раздел V](./section-V.md)",
     "",
-    "> За всеки друг ИИ инструмент извън opencode (A02, A03, …) създайте отделна карта ръчно.",
+    `> За всеки друг ИИ инструмент извън ${config.environment.harnessName} (A02, A03, …) създайте отделна карта ръчно.`,
     "",
   ].join("\n")
 }
@@ -613,7 +613,7 @@ function generateToolKarta(config: NoitConfig, tool?: ToolInfo): string {
     "## Среда и модел",
     "",
     `- Среда и зависимости: ${MANUAL}`,
-    `- Версия на opencode: ${MANUAL}`,
+    `- Версия на ${config.environment.harnessName}: ${MANUAL}`,
     `- Модели, използвани в сесиите: ${MANUAL}`,
     `- Агенти, използвани в сесиите: ${MANUAL}`,
     "",
@@ -637,10 +637,10 @@ function generateToolKarta(config: NoitConfig, tool?: ToolInfo): string {
     "## Данни от внесените сесии (автоматично)",
     "",
     `- Диапазон на сесиите: ${MANUAL}`,
-    "- Брой сесии: неприложимо — инструментът е извън opencode.",
-    "- Потребителски заявки: неприложимо — инструментът е извън opencode.",
-    "- Отговори от ИИ: неприложимо — инструментът е извън opencode.",
-    "- Извиквания на инструменти: неприложимо — инструментът е извън opencode.",
+    `- Брой сесии: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
+    `- Потребителски заявки: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
+    `- Отговори от ИИ: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
+    `- Извиквания на инструменти: неприложимо — инструментът е извън ${config.environment.harnessName}.`,
     `- Период на използване: ${MANUAL}`,
     `- Инструменти, използвани в сесиите: ${MANUAL}`,
     `- Файлове, докоснати от инструментите: ${MANUAL}`,
@@ -656,7 +656,7 @@ function generateToolKarta(config: NoitConfig, tool?: ToolInfo): string {
     "- [Декларация](./declaration.md)",
     "- [Раздел V](./section-V.md)",
     "",
-    `> За всеки друг ИИ инструмент извън opencode (A02, A03, …) създайте отделна карта ръчно.`,
+    `> За всеки друг ИИ инструмент извън ${config.environment.harnessName} (A02, A03, …) създайте отделна карта ръчно.`,
     tool
       ? "> Тази карта е генерирана автоматично от списъка export.tools в конфигурацията."
       : "> Тази карта е генерирана като общ шаблон, защото конфигурацията още не съдържа списък с инструменти; при добавяне на такъв ще се генерира отделна карта за всеки инструмент.",
@@ -1577,7 +1577,7 @@ function buildTaskRecord(
       .filter((value) => value.length > 0)
       .join(", ")
     steps.push(
-      `${steps.length + 1}. opencode — сесия ${digest.id}${who.length > 0 ? ` (${who})` : ""}.`,
+      `${steps.length + 1}. ${config.environment.harnessName} — сесия ${digest.id}${who.length > 0 ? ` (${who})` : ""}.`,
     )
   }
   const nonCommand = nonCommandSummary(digests)
@@ -1665,7 +1665,7 @@ function buildManualRecord(
   }
 
   const lines = [header(`Дневник ${id}: ${title}`, config)]
-  lines.push("> Ръчен запис: въведен от участника (извън автоматичното каптиране на opencode).")
+  lines.push(`> Ръчен запис: въведен от участника (извън автоматичното каптиране на ${config.environment.harnessName}).`)
   lines.push("")
   lines.push("## Задача")
   lines.push(`- ${taskText}`)
@@ -1678,7 +1678,7 @@ function buildManualRecord(
     `- Период: ${oneLine(record.startedAt, UNKNOWN)} → ${oneLine(record.endedAt, UNKNOWN)}.`,
   )
   if (sessions.length === 0) {
-    lines.push("- Сесии: няма — записът е изцяло ръчен (извън opencode).")
+    lines.push(`- Сесии: няма — записът е изцяло ръчен (извън ${config.environment.harnessName}).`)
   } else {
     for (const sessionID of sessions) {
       const covering = coverBy.get(sessionID)
@@ -1707,7 +1707,7 @@ function buildManualRecord(
   steps.push(`Ръчен запис ${id} „${compact(title, MAX_PROMPT)}“ — въведен от участника.`)
   if (task.length > 0) steps.push(`Задача: ${compact(task, MAX_REPLY_LINE)}.`)
   if (sessions.length === 0) {
-    steps.push("Изпълнете описаните от участника действия в съответния ИИ инструмент извън opencode.")
+    steps.push(`Изпълнете описаните от участника действия в съответния ИИ инструмент извън ${config.environment.harnessName}.`)
   } else {
     for (const sessionID of sessions) {
       const covering = coverBy.get(sessionID)
@@ -1978,7 +1978,7 @@ export async function runExport(
       project: config.project.name,
       directory: config.project.directory,
       plugin: `${config.environment.plugin}@${config.environment.pluginVersion}`,
-      opencodeVersion: config.environment.opencodeVersion,
+      opencodeVersion: config.environment.harnessVersion,
       sessions: sessions.map((session) => session.id),
       redactions: collector.total(),
       files: await buildManifest(),

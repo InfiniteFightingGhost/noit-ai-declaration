@@ -43,28 +43,30 @@ interface KartaField {
   source: "label" | "heading"
 }
 
-const KARTA_FIELDS: KartaField[] = [
-  { label: "Име на инструмента", source: "label" },
-  { label: "Идентификатор в декларацията", source: "label" },
-  { label: "Доставчик/разработчик", source: "label" },
-  { label: "Версия на инструмента", source: "label" },
-  { label: "Дата на инсталиране/достъп", source: "label" },
-  { label: "Начин на достъп (акаунт/абонамент/безплатен план)", source: "label" },
-  { label: "Роля", source: "label" },
-  { label: "Цели", source: "label" },
-  { label: "Свързани дневници", source: "label" },
-  { label: "Настройки и параметри", source: "label" },
-  { label: "Среда и зависимости", source: "label" },
-  { label: "Версия на opencode", source: "label" },
-  { label: "Модели, използвани в сесиите", source: "label" },
-  { label: "Агенти, използвани в сесиите", source: "label" },
-  { label: "Ограничения", source: "label" },
-  { label: "Промени в услугата/версията през периода", source: "heading" },
-  { label: "Проверка на резултатите от човека", source: "heading" },
-  { label: "Собствен принос на участника и разграничение от приноса на ИИ", source: "heading" },
-  { label: "Подпис", source: "label" },
-  { label: "Дата", source: "label" },
-]
+function kartaFields(config: NoitConfig): KartaField[] {
+  return [
+    { label: "Име на инструмента", source: "label" },
+    { label: "Идентификатор в декларацията", source: "label" },
+    { label: "Доставчик/разработчик", source: "label" },
+    { label: "Версия на инструмента", source: "label" },
+    { label: "Дата на инсталиране/достъп", source: "label" },
+    { label: "Начин на достъп (акаунт/абонамент/безплатен план)", source: "label" },
+    { label: "Роля", source: "label" },
+    { label: "Цели", source: "label" },
+    { label: "Свързани дневници", source: "label" },
+    { label: "Настройки и параметри", source: "label" },
+    { label: "Среда и зависимости", source: "label" },
+    { label: `Версия на ${config.environment.harnessName}`, source: "label" },
+    { label: "Модели, използвани в сесиите", source: "label" },
+    { label: "Агенти, използвани в сесиите", source: "label" },
+    { label: "Ограничения", source: "label" },
+    { label: "Промени в услугата/версията през периода", source: "heading" },
+    { label: "Проверка на резултатите от човека", source: "heading" },
+    { label: "Собствен принос на участника и разграничение от приноса на ИИ", source: "heading" },
+    { label: "Подпис", source: "label" },
+    { label: "Дата", source: "label" },
+  ]
+}
 
 const A02_MANDATORY_LABELS = new Set(["Име на инструмента", "Идентификатор в декларацията"])
 
@@ -539,11 +541,11 @@ async function resolvePublicDir(ctx: PluginContext, config: NoitConfig): Promise
   return path.join(ctx.location.directory, NOIT_DIR, "public")
 }
 
-function isPersonalValue(value: string): boolean {
+function isPersonalValue(value: string, harnessName: string): boolean {
   if (isUnknown(value)) return false
   const lower = value.trim().toLowerCase()
   if (lower.length === 0) return false
-  if (lower === "opencode" || lower === "ai" || lower === "ии") return false
+  if (lower === harnessName.toLowerCase() || lower === "opencode" || lower === "ai" || lower === "ии") return false
   if (lower.includes("не се предоставят") || lower.includes("доставчика")) return false
   if (lower.includes("попълнете ръчно")) return false
   if (lower.includes("непознато")) return false
@@ -556,7 +558,7 @@ function collectPersonalValues(config: NoitConfig): Map<string, string> {
   const add = (value: unknown, field: string): void => {
     if (typeof value !== "string") return
     const trimmed = value.trim()
-    if (!isPersonalValue(trimmed)) return
+    if (!isPersonalValue(trimmed, config.environment.harnessName)) return
     if (!values.has(trimmed)) values.set(trimmed, field)
   }
   const manual = config.manual as unknown as Record<string, unknown>
@@ -702,9 +704,10 @@ export async function runCheck(
       continue
     }
     const isA01 = name.toLowerCase() === "karta-a01.md"
+    const allFields = kartaFields(config)
     const fields = isA01
-      ? KARTA_FIELDS
-      : KARTA_FIELDS.filter((field) => A02_MANDATORY_LABELS.has(field.label))
+      ? allFields
+      : allFields.filter((field) => A02_MANDATORY_LABELS.has(field.label))
     for (const field of fields) {
       const value =
         field.source === "label" ? labelValue(text, field.label) : headingValue(text, field.label)

@@ -16,6 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 export const NOIT_DIR = ".noit"
 export const PLUGIN_ID = "noit.ai-declaration"
 export const PLUGIN_VERSION = "0.1.0"
+const DEFAULT_HARNESS_NAME = "opencode"
 export const UNKNOWN = "непознато"
 export const NOT_APPLICABLE = "неприложимо"
 export const BASE_SCHEMA = "noit-config/2"
@@ -135,7 +136,8 @@ export function defaultConfig(ctx: PluginContext): NoitConfig {
     schema: BASE_SCHEMA,
     project: { name: projectName(ctx), directory: ctx.location.directory },
     environment: {
-      opencodeVersion: ctx.app.version,
+      harnessName: DEFAULT_HARNESS_NAME,
+      harnessVersion: ctx.app.version,
       plugin: PLUGIN_ID,
       pluginVersion: PLUGIN_VERSION,
     },
@@ -311,7 +313,7 @@ function sanitizeLayer(
         if (value !== undefined) project.directory = value
         else ignored.push(label("project.directory"))
       }
-      if (Object.keys(project).length > 0) overlay.project = project as NoitConfig["project"]
+      if (Object.keys(project).length > 0) overlay.project = project as unknown as NoitConfig["project"]
     }
   }
 
@@ -319,7 +321,7 @@ function sanitizeLayer(
     if (!isRecord(input.environment)) ignored.push(label("environment"))
     else {
       const environment: Record<string, string> = {}
-      for (const key of ["opencodeVersion", "plugin", "pluginVersion"]) {
+      for (const key of ["harnessName", "harnessVersion", "opencodeVersion", "plugin", "pluginVersion"]) {
         const raw = input.environment[key]
         if (raw === undefined) continue
         const value = text(raw)
@@ -327,7 +329,13 @@ function sanitizeLayer(
         else ignored.push(label(`environment.${key}`))
       }
       if (Object.keys(environment).length > 0) {
-        overlay.environment = environment as NoitConfig["environment"]
+        // Fold the legacy key per layer so a base layer's `harnessVersion`
+        // cannot shadow a higher layer's `opencodeVersion` during the merge.
+        if (environment.harnessVersion === undefined && environment.opencodeVersion !== undefined) {
+          environment.harnessVersion = environment.opencodeVersion
+        }
+        delete environment.opencodeVersion
+        overlay.environment = environment as unknown as NoitConfig["environment"]
       }
     }
   }
@@ -343,7 +351,7 @@ function sanitizeLayer(
         if (value !== undefined) manual[key] = value
         else ignored.push(label(`manual.${key}`))
       }
-      if (Object.keys(manual).length > 0) overlay.manual = manual as ManualFields
+      if (Object.keys(manual).length > 0) overlay.manual = manual as unknown as ManualFields
     }
   }
 
@@ -487,7 +495,11 @@ export function normalizeConfig(input: Partial<NoitConfig>, ctx: PluginContext):
       directory: input.project?.directory || base.project.directory,
     },
     environment: {
-      opencodeVersion: input.environment?.opencodeVersion || base.environment.opencodeVersion,
+      harnessName: input.environment?.harnessName ?? base.environment.harnessName,
+      harnessVersion:
+        input.environment?.harnessVersion ??
+        input.environment?.opencodeVersion ??
+        base.environment.harnessVersion,
       plugin: input.environment?.plugin || base.environment.plugin,
       pluginVersion: input.environment?.pluginVersion || base.environment.pluginVersion,
     },
@@ -510,30 +522,41 @@ export function normalizeConfig(input: Partial<NoitConfig>, ctx: PluginContext):
   }
 }
 
-function renderTemplate(template: string, ctx: PluginContext): string {
+function layerHarnessName(record: Record<string, unknown>): string | undefined {
+  const environment = record.environment
+  if (!isRecord(environment)) return undefined
+  const value = environment.harnessName
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined
+}
+
+function renderTemplate(template: string, ctx: PluginContext, harnessName: string): string {
   return template
     .replaceAll("{{PROJECT_NAME}}", projectName(ctx))
     .replaceAll("{{PROJECT_DIRECTORY}}", ctx.location.directory)
     .replaceAll("{{PROJECT_ID}}", ctx.location.project.id)
-    .replaceAll("{{OPENCODE_VERSION}}", ctx.app.version)
+    .replaceAll("{{HARNESS_NAME}}", harnessName)
+    .replaceAll("{{HARNESS_VERSION}}", ctx.app.version)
     .replaceAll("{{PLUGIN_ID}}", PLUGIN_ID)
     .replaceAll("{{PLUGIN_VERSION}}", PLUGIN_VERSION)
 }
 
-async function readTemplate(ctx: PluginContext): Promise<Partial<NoitConfig>> {
+async function readTemplate(ctx: PluginContext, harnessName: string): Promise<Partial<NoitConfig>> {
   const templatePath = path.join(here, "config.template.json")
   try {
-    const rendered = renderTemplate(await fs.readFile(templatePath, "utf8"), ctx)
+    const rendered = renderTemplate(await fs.readFile(templatePath, "utf8"), ctx, harnessName)
     return JSON.parse(rendered) as Partial<NoitConfig>
   } catch {
     return {}
   }
 }
 
-async function readLocalTemplate(ctx: PluginContext): Promise<Partial<LocalConfig>> {
+async function readLocalTemplate(
+  ctx: PluginContext,
+  harnessName: string,
+): Promise<Partial<LocalConfig>> {
   const templatePath = path.join(here, "config.local.template.json")
   try {
-    const rendered = renderTemplate(await fs.readFile(templatePath, "utf8"), ctx)
+    const rendered = renderTemplate(await fs.readFile(templatePath, "utf8"), ctx, harnessName)
     return JSON.parse(rendered) as Partial<LocalConfig>
   } catch {
     return {}
@@ -651,6 +674,7 @@ export async function loadConfig(ctx: PluginContext): Promise<NoitConfig> {
     ignored,
     deprecations,
   )
+  const optionsHarnessName = optionsOverlay.environment?.harnessName
 
   let baseRecord: Record<string, unknown> = {}
   let baseExists = false
@@ -667,7 +691,10 @@ export async function loadConfig(ctx: PluginContext): Promise<NoitConfig> {
       baseText = undefined
     }
   } else {
-    baseRecord = (await readTemplate(ctx)) as Record<string, unknown>
+    baseRecord = (await readTemplate(
+      ctx,
+      optionsHarnessName ?? DEFAULT_HARNESS_NAME,
+    )) as Record<string, unknown>
   }
 
   let migration: LocalMigration | undefined
@@ -678,6 +705,9 @@ export async function loadConfig(ctx: PluginContext): Promise<NoitConfig> {
       ignored.push(...migration.ignored)
     }
   }
+
+  const resolvedHarnessName =
+    optionsHarnessName ?? layerHarnessName(baseRecord) ?? DEFAULT_HARNESS_NAME
 
   let localRecord: Record<string, unknown> = {}
   let localExists = false
@@ -691,7 +721,7 @@ export async function loadConfig(ctx: PluginContext): Promise<NoitConfig> {
       ignored.push("config.local.json")
     }
   } else {
-    localRecord = (await readLocalTemplate(ctx)) as Record<string, unknown>
+    localRecord = (await readLocalTemplate(ctx, resolvedHarnessName)) as Record<string, unknown>
   }
 
   const baseLayer = sanitizeLayer(baseRecord, "config.json", ignored, deprecations)
@@ -709,7 +739,7 @@ export async function loadConfig(ctx: PluginContext): Promise<NoitConfig> {
     for (const [key, value] of Object.entries(migration.manual)) {
       if (manual[key] === undefined) manual[key] = value
     }
-    localLayer.manual = manual as ManualFields
+    localLayer.manual = manual as unknown as ManualFields
     if ((localLayer.participants?.length ?? 0) === 0 && migration.participants.length > 0) {
       localLayer.participants = migration.participants
     }

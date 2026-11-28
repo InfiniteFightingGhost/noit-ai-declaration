@@ -5,7 +5,8 @@
     "directory": "{{PROJECT_DIRECTORY}}"
   },
   "environment": {
-    "opencodeVersion": "{{OPENCODE_VERSION}}",
+    "harnessName": "{{HARNESS_NAME}}",
+    "harnessVersion": "{{HARNESS_VERSION}}",
     "plugin": "{{PLUGIN_ID}}",
     "pluginVersion": "{{PLUGIN_VERSION}}"
   },
