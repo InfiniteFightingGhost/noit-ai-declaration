@@ -10,6 +10,8 @@ FILES=(
   types.ts
   backfill.ts
   db.ts
+  adapter.ts
+  opencode-adapter.ts
   export.ts
   check.ts
   redact.ts
@@ -74,6 +76,8 @@ process.stdin.on("end", () => {
       "types.ts",
       "backfill.ts",
       "db.ts",
+      "adapter.ts",
+      "opencode-adapter.ts",
       "export.ts",
       "check.ts",
       "redact.ts",

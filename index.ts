@@ -13,12 +13,7 @@ import {
   rawSessionsDir,
 } from "./config.ts"
 import { ensureState, loadState, runBackfill } from "./backfill.ts"
-import {
-  findSession,
-  normalizeDirectory,
-  projectIdsForDirectory,
-  readMessagesDetailed,
-} from "./db.ts"
+import { resolveAdapter, type HarnessAdapter } from "./adapter.ts"
 import {
   nextRecordId,
   readLog,
@@ -56,19 +51,23 @@ function extractMessages(result: unknown): unknown[] | undefined {
   return undefined
 }
 
-function sessionInScope(ctx: PluginContext, sessionID: string): boolean {
+async function sessionInScope(
+  ctx: PluginContext,
+  sessionID: string,
+  adapter: HarnessAdapter,
+): Promise<boolean> {
   const directory = ctx.location.directory
-  const target = normalizeDirectory(directory)
+  const target = adapter.normalizeDirectory(directory)
   if (target.length === 0) return false
   const ids = new Set<string>()
   if (ctx.location.project?.id) ids.add(ctx.location.project.id)
   try {
-    for (const id of projectIdsForDirectory(directory)) ids.add(id)
+    for (const id of await adapter.projectIdsForDirectory(directory)) ids.add(id)
   } catch {}
   try {
-    const session = findSession(sessionID)
+    const session = await adapter.findSession(sessionID)
     if (!session) return false
-    if (normalizeDirectory(session.directory ?? "") !== target) return false
+    if (adapter.normalizeDirectory(session.directory ?? "") !== target) return false
     return ids.has(String(session.projectID ?? ""))
   } catch {
     return false
@@ -77,10 +76,11 @@ function sessionInScope(ctx: PluginContext, sessionID: string): boolean {
 
 async function captureSession(ctx: PluginContext, sessionID: string): Promise<void> {
   try {
-    if (!sessionInScope(ctx, sessionID)) return
+    const adapter = resolveAdapter()
+    if (!(await sessionInScope(ctx, sessionID, adapter))) return
     let messages: unknown[] | undefined
     try {
-      const info = readMessagesDetailed(sessionID)
+      const info = await adapter.readSession(sessionID)
       if (info.hasRows) messages = info.messages
     } catch {}
     if (messages === undefined) {

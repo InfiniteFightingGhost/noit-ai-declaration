@@ -8,14 +8,7 @@ import type {
   SessionSummary,
 } from "./types.ts"
 import { ensureDir, rawSessionsDir } from "./config.ts"
-import {
-  listSessions,
-  normalizeDirectory,
-  projectIdsForDirectory,
-  readMessagesDetailed,
-  withBusyRetry,
-  type SessionMessagesInfo,
-} from "./db.ts"
+import { resolveAdapter, type HarnessAdapter, type SessionPayload } from "./adapter.ts"
 import { redactRaw } from "./redact.ts"
 
 export function stateKey(ctx: PluginContext): string {
@@ -53,20 +46,30 @@ export async function ensureState(ctx: PluginContext): Promise<BackfillState> {
   return fresh
 }
 
-function allowedProjectIds(ctx: PluginContext, config: NoitConfig, directory: string): Set<string> {
+async function allowedProjectIds(
+  adapter: HarnessAdapter,
+  ctx: PluginContext,
+  config: NoitConfig,
+  directory: string,
+): Promise<Set<string>> {
   const ids = new Set<string>()
   const configured = config.backfill.projectId || ctx.location.project?.id
   if (configured) ids.add(configured)
   try {
-    for (const id of projectIdsForDirectory(directory)) ids.add(id)
+    for (const id of await adapter.projectIdsForDirectory(directory)) ids.add(id)
   } catch {}
   return ids
 }
 
-function matchesScope(session: SessionSummary, projectIds: Set<string>, directory: string): boolean {
-  const target = normalizeDirectory(directory)
+function matchesScope(
+  adapter: HarnessAdapter,
+  session: SessionSummary,
+  projectIds: Set<string>,
+  directory: string,
+): boolean {
+  const target = adapter.normalizeDirectory(directory)
   if (target.length === 0) return false
-  const sessionDirectory = normalizeDirectory(session.directory ?? session.location?.directory ?? "")
+  const sessionDirectory = adapter.normalizeDirectory(session.directory ?? session.location?.directory ?? "")
   if (sessionDirectory !== target) return false
   const project = session.projectID ? String(session.projectID) : ""
   return project.length > 0 && projectIds.has(project)
@@ -75,10 +78,11 @@ function matchesScope(session: SessionSummary, projectIds: Set<string>, director
 async function listProjectSessions(
   ctx: PluginContext,
   config: NoitConfig,
+  adapter: HarnessAdapter,
 ): Promise<SessionSummary[]> {
   const directory = config.backfill.directory || ctx.location.directory
   const projectId = config.backfill.projectId || ctx.location.project?.id
-  const projectIds = allowedProjectIds(ctx, config, directory)
+  const projectIds = await allowedProjectIds(adapter, ctx, config, directory)
 
   const api = (ctx.session as unknown as { list?: unknown }).list
   if (typeof api === "function") {
@@ -102,20 +106,20 @@ async function listProjectSessions(
         if (pages >= 1000) break
       } while (cursor)
     } catch {}
-    const scoped = collected.filter((session) => matchesScope(session, projectIds, directory))
+    const scoped = collected.filter((session) => matchesScope(adapter, session, projectIds, directory))
     if (scoped.length > 0) return scoped
   }
 
   let fromDb: SessionSummary[] = []
   try {
-    fromDb = (await withBusyRetry(() => listSessions(projectId, directory))).map((session) => ({
+    fromDb = (await adapter.listSessions(projectId, directory)).map((session) => ({
       ...session,
       source: session.source ?? "db",
     }))
   } catch {
     fromDb = []
   }
-  return fromDb.filter((session) => matchesScope(session, projectIds, directory))
+  return fromDb.filter((session) => matchesScope(adapter, session, projectIds, directory))
 }
 
 async function writeIndex(
@@ -158,7 +162,8 @@ async function runBackfillCore(
   const dir = rawSessionsDir(ctx)
   await ensureDir(dir)
 
-  const all = await listProjectSessions(ctx, config)
+  const adapter = resolveAdapter()
+  const all = await listProjectSessions(ctx, config, adapter)
   const eligible = all
   const pending = options.force ? eligible : eligible.filter((s) => !state.imported.includes(s.id))
 
@@ -178,9 +183,9 @@ async function runBackfillCore(
       cursorIndex += 1
       if (current >= pending.length) return
       const session = pending[current]
-      let info: SessionMessagesInfo
+      let info: SessionPayload
       try {
-        info = await withBusyRetry(() => readMessagesDetailed(session.id))
+        info = await adapter.readSession(session.id)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         state.failures[session.id] = message

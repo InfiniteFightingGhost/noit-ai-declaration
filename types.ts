@@ -121,7 +121,7 @@ export interface SessionSummary {
   directory?: string
   time?: { created?: number; updated?: number }
   version?: string
-  source?: "session_v2" | "session" | "api"
+  source?: "session_v2" | "session" | "api" | "db"
   location?: { directory?: string }
 }
 
