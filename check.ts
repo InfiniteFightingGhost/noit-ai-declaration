@@ -11,6 +11,20 @@ import {
   rawSessionsDir,
 } from "./config.ts"
 import { scanSecrets } from "./redact.ts"
+import {
+  AREA_ROWS,
+  DECLARATIONS_PARAGRAPH,
+  SECTION_A_FIELDS,
+  SECTION_A_GROUPS,
+  SECTION_A_NOTE,
+  SECTION_B_FIELDS,
+  SECTION_B_GROUPS,
+  SECTION_B_STEPS_HEADER,
+  SECTION_V_CHECKLIST,
+  SECTION_V_FILL_RULES,
+  SECTION_V_TABLE_HEADER,
+  SECTION_V_TITLE,
+} from "./form.ts"
 
 const MANUAL_FIELDS = [
   "name",
@@ -38,37 +52,8 @@ const MANUAL_FIELDS = [
   "limitations",
 ] as const
 
-interface KartaField {
-  label: string
-  source: "label" | "heading"
-}
+const A02_MANDATORY_LABELS = new Set(["Наименование на инструмента и доставчик"])
 
-function kartaFields(config: NoitConfig): KartaField[] {
-  return [
-    { label: "Име на инструмента", source: "label" },
-    { label: "Идентификатор в декларацията", source: "label" },
-    { label: "Доставчик/разработчик", source: "label" },
-    { label: "Версия на инструмента", source: "label" },
-    { label: "Дата на инсталиране/достъп", source: "label" },
-    { label: "Начин на достъп (акаунт/абонамент/безплатен план)", source: "label" },
-    { label: "Роля", source: "label" },
-    { label: "Цели", source: "label" },
-    { label: "Свързани дневници", source: "label" },
-    { label: "Настройки и параметри", source: "label" },
-    { label: "Среда и зависимости", source: "label" },
-    { label: `Версия на ${config.environment.harnessName}`, source: "label" },
-    { label: "Модели, използвани в сесиите", source: "label" },
-    { label: "Агенти, използвани в сесиите", source: "label" },
-    { label: "Ограничения", source: "label" },
-    { label: "Промени в услугата/версията през периода", source: "heading" },
-    { label: "Проверка на резултатите от човека", source: "heading" },
-    { label: "Собствен принос на участника и разграничение от приноса на ИИ", source: "heading" },
-    { label: "Подпис", source: "label" },
-    { label: "Дата", source: "label" },
-  ]
-}
-
-const A02_MANDATORY_LABELS = new Set(["Име на инструмента", "Идентификатор в декларацията"])
 
 const PUBLIC_FLAG_KEYS = ["publicExport", "public", "includePublic", "publicCopy"] as const
 const PUBLIC_DIR_KEYS = ["publicDir", "publicDirectory", "publicPath"] as const
@@ -88,12 +73,11 @@ const PERSONAL_FIELDS = [
 
 const EGN_BACKSTOP = /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\s?\d{4}(?!\d)/
 
-const RECORD_BLOCKS = [
-  { key: "задача", title: "задача" },
-  { key: "входни данни", title: "входни данни" },
-  { key: "резултати", title: "резултати" },
-  { key: "стъпки за възпроизвеждане", title: "стъпки за възпроизвеждане" },
-] as const
+const RECORD_BLOCKS = SECTION_B_GROUPS
+
+const RECORD_FIELD_LABELS = SECTION_B_FIELDS
+
+const RECORD_STEPS_HEADER = SECTION_B_STEPS_HEADER.join(" | ")
 
 interface AreaRow {
   area: string
@@ -130,6 +114,22 @@ function toRelative(base: string, file: string): string {
 
 function normalizeListedPath(value: string): string {
   return value.replaceAll("\\", "/").replace(/^\.\//, "")
+}
+
+function extractRelativeReferences(text: string): string[] {
+  const found = new Set<string>()
+  for (const match of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+    const target = match[1].trim()
+    if (target.length === 0 || target.startsWith("#")) continue
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue
+    found.add(normalizeListedPath(target))
+  }
+  for (const match of text.matchAll(/`([^`\s]+\.(?:txt|md|json|diff|csv|ts|js|py|html|pdf))`/g)) {
+    const target = match[1].trim()
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue
+    found.add(normalizeListedPath(target))
+  }
+  return [...found]
 }
 
 function isWithin(base: string, target: string): boolean {
@@ -233,16 +233,16 @@ function parseMainForm(text: string): AreaRow[] {
       continue
     }
     if (!inTable) {
-      if (cells.length >= 3 && /^област$/i.test(cells[0].replace(/\*/g, "").trim())) inTable = true
+      if (cells.length >= 3 && /^област(\s+на\s+използване)?$/i.test(cells[0].replace(/\*/g, "").trim())) inTable = true
       continue
     }
     if (isSeparatorRow(cells)) continue
     if (cells.length < 3) continue
     const yesCell = cells[1]
     const noCell = cells[2]
-    const yes =
-      /\[[xX]\]/.test(yesCell) || /^(да|yes|x)$/i.test(yesCell.replace(/\*/g, "").trim())
-    const no = /\[[xX]\]/.test(noCell) || /^(не|no|x)$/i.test(noCell.replace(/\*/g, "").trim())
+    const marked = (cell: string): boolean => /\[[xX]\]/.test(cell) || /[☑✔✓]/.test(cell)
+    const yes = marked(yesCell) || /^(да|yes|x)$/i.test(yesCell.replace(/\*/g, "").trim())
+    const no = marked(noCell) || /^(не|no|x)$/i.test(noCell.replace(/\*/g, "").trim())
     rows.push({ area: cells[0], yes, no })
   }
   return rows
@@ -266,7 +266,7 @@ function labelValue(text: string, label: string): string | undefined {
   const target = label.toLowerCase()
   let value: string | undefined
   for (const raw of text.split(/\r?\n/)) {
-    const match = raw.trim().match(/^[-*]\s+(.+?)\s*:\s*(.*)$/)
+    const match = raw.trim().match(/^(?:[-*]\s+)?(.+?)\s*:\s*(.*)$/)
     if (!match) continue
     if (match[1].trim().toLowerCase() !== target) continue
     value = match[2].trim()
@@ -292,15 +292,11 @@ function headingValue(text: string, title: string): string | undefined {
   return undefined
 }
 
-function matchesBlock(label: string, block: (typeof RECORD_BLOCKS)[number]): boolean {
-  const lower = label.toLowerCase()
-  if (block.key === "задача") return lower.includes("задача")
-  if (block.key === "входни данни") return lower.includes("входни данни")
-  if (block.key === "резултати") return lower.includes("резултат")
-  return lower.includes("възпроизвеждане") || lower.includes("стъпки")
+function matchesBlock(label: string, block: string): boolean {
+  return label.toLowerCase().includes(block.toLowerCase())
 }
 
-function blockPresent(text: string, block: (typeof RECORD_BLOCKS)[number]): boolean {
+function blockPresent(text: string, block: string): boolean {
   const lines = text.split(/\r?\n/)
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index].trim()
@@ -327,7 +323,7 @@ function recordSegments(text: string, fallbackId: string): { id: string; text: s
   const lines = text.split(/\r?\n/)
   const starts: { id: string; index: number }[] = []
   for (let index = 0; index < lines.length; index += 1) {
-    const match = lines[index].match(/^#{1,3}\s+.*?\b(B\d{2,})\b/)
+    const match = lines[index].match(/^#{1,3}\s+.*?\b([BБ]\d{2,})\b/)
     if (match) starts.push({ id: match[1], index })
   }
   if (starts.length === 0) return [{ id: fallbackId, text }]
@@ -347,19 +343,22 @@ function parsePathTable(text: string): { present: boolean; paths: string[] } {
   for (const line of lines) {
     const cells = splitTableRow(line)
     if (!present) {
-      if (cells.length > 0 && /^(път|path)$/i.test(cells[0].replace(/`/g, "").trim())) present = true
+      if (
+        cells.length >= 3 &&
+        /^№$/i.test(cells[0].replace(/`/g, "").trim()) &&
+        cells[2].toLowerCase().includes("съдържание и свързан запис")
+      ) {
+        present = true
+      }
       continue
     }
     if (cells.length === 0) break
     if (isSeparatorRow(cells)) continue
-    const first = cells[0]
-    const ticks = [...first.matchAll(/`([^`]+)`/g)].map((match) => match[1].trim()).filter(Boolean)
-    if (ticks.length > 0) {
-      paths.push(...ticks)
-    } else {
-      const value = first.replace(/\*\*/g, "").trim()
-      if (value.length > 0 && !/^(път|path)$/i.test(value)) paths.push(value)
-    }
+    let value = cells[1].replace(/`/g, "").trim()
+    value = value.replace(/^\[/, "").replace(/\]$/, "")
+    value = value.replace(/^AI\//, "")
+    if (value.length === 0 || /^добавете$/i.test(value)) continue
+    paths.push(value)
   }
   return { present, paths: [...new Set(paths)] }
 }
@@ -644,6 +643,28 @@ export async function runCheck(
   const anyAreaYes = areaRows.some((row) => row.yes)
   const needsAbc = anyAreaYes || sessionsExist
   const mainFormProblems: string[] = []
+  if (declarationText !== undefined) {
+    const markers = [
+      "ПРИЛОЖЕНИЕ 5",
+      "ДЕКЛАРАЦИЯ за използване на средства с изкуствен интелект (ИИ)",
+      "Долуподписаният",
+      "ЕГН",
+      "Използвал съм средства с ИИ за:",
+      DECLARATIONS_PARAGRAPH,
+      "| Име на участника | Дата | Подпис |",
+      "Подписват всички участници",
+    ]
+    for (const marker of markers) {
+      if (!declarationText.includes(marker)) {
+        mainFormProblems.push(`declaration.md: липсва „${marker.slice(0, 60)}“`)
+      }
+    }
+    for (const area of AREA_ROWS) {
+      if (!declarationText.includes(area)) {
+        mainFormProblems.push(`declaration.md: липсва област „${area.slice(0, 60)}“`)
+      }
+    }
+  }
   if (needsAbc) {
     const requiredDocuments = [
       { name: "declaration.md", text: declarationText },
@@ -703,28 +724,38 @@ export async function runCheck(
       kartaProblems.push(`${name}: не може да се прочете`)
       continue
     }
-    const isA01 = name.toLowerCase() === "karta-a01.md"
-    const allFields = kartaFields(config)
-    const fields = isA01
-      ? allFields
-      : allFields.filter((field) => A02_MANDATORY_LABELS.has(field.label))
-    for (const field of fields) {
-      const value =
-        field.source === "label" ? labelValue(text, field.label) : headingValue(text, field.label)
-      if (isPlaceholder(value)) kartaProblems.push(`${name}: ${field.label}`)
+    for (const group of SECTION_A_GROUPS) {
+      if (!text.includes(group)) kartaProblems.push(`${name}: липсва раздел „${group}“`)
+    }
+    for (const label of SECTION_A_FIELDS) {
+      if (labelValue(text, label) === undefined) {
+        kartaProblems.push(`${name}: липсва поле „${label}“`)
+      }
+    }
+    if (!text.includes("Карта №:")) kartaProblems.push(`${name}: липсва „Карта №:“`)
+    if (!text.includes(SECTION_A_NOTE)) {
+      kartaProblems.push(`${name}: липсва бележката за пароли/API ключове`)
+    }
+    if (name.toLowerCase() === "karta-a01.md") {
+      for (const label of A02_MANDATORY_LABELS) {
+        if (isPlaceholder(labelValue(text, label))) kartaProblems.push(`${name}: ${label}`)
+      }
+      if (isPlaceholder(labelValue(text, "Свързани записи за използване"))) {
+        kartaProblems.push(`${name}: Свързани записи за използване`)
+      }
     }
   }
   items.push({
     id: "section-a",
-    title: "Раздел А: карти A01–A02+ — задължителни полета",
+    title: "Раздел А: официална структура 1/2/3 и полета (A01–A02+)",
     passed: kartaProblems.length === 0,
     required: true,
     detail:
       kartaProblems.length === 0
         ? kartaFiles.length === 0
           ? "Няма karta-A*.md; при липса на сесии и без отметната област „Да“ не се изисква."
-          : `Всички задължителни полета в ${kartaFiles.join(", ")} са попълнени.`
-        : `Празни или шаблонни полета („файл: поле“): ${kartaProblems.join("; ")}.`,
+          : `Раздел А (1/2/3 и всички официални полета) е наличен в ${kartaFiles.join(", ")}.`
+        : `Проблеми в Раздел А („файл: поле“): ${kartaProblems.join("; ")}.`,
   })
 
   const recordProblems: string[] = []
@@ -742,36 +773,75 @@ export async function runCheck(
     for (const segment of recordSegments(text, fallbackId)) {
       for (const block of RECORD_BLOCKS) {
         if (!blockPresent(segment.text, block)) {
-          recordProblems.push(`${name} (${segment.id}): липсва блок „${block.title}“`)
+          recordProblems.push(`${name} (${segment.id}): липсва блок „${block}“`)
         }
+      }
+      for (const label of RECORD_FIELD_LABELS) {
+        if (labelValue(segment.text, label) === undefined) {
+          recordProblems.push(`${name} (${segment.id}): липсва поле „${label}“`)
+        }
+      }
+      if (!segment.text.includes(RECORD_STEPS_HEADER)) {
+        recordProblems.push(
+          `${name} (${segment.id}): липсва таблица „${RECORD_STEPS_HEADER}“`,
+        )
       }
       const hasSessionReference =
         /\bses_[A-Za-z0-9]{6,}\b/.test(segment.text) ||
-        /raw\/sessions\//i.test(segment.text) ||
+        /\brequests\/B\d+\.txt/i.test(segment.text) ||
         /sessionID/i.test(segment.text)
       if (!hasSessionReference && !/ръчен запис/i.test(segment.text)) {
         recordProblems.push(
-          `${name} (${segment.id}): няма препратка към сесия и няма отметка „ръчен запис“`,
+          `${name} (${segment.id}): няма препратка към сесия/запис и няма отметка „ръчен запис“`,
         )
+      }
+      for (const reference of extractRelativeReferences(segment.text)) {
+        const resolved = path.resolve(base, reference)
+        if (!isWithin(base, resolved)) {
+          recordProblems.push(`${name}: ${reference} (извън директорията за експорт)`)
+        } else if (!(await exists(resolved))) {
+          recordProblems.push(`${name}: ${reference} (липсва спрямо директорията за експорт)`)
+        }
       }
     }
   }
   items.push({
     id: "section-b",
-    title: "Раздел Б: дневници B — четири блока и препратки",
+    title: "Раздел Б: официални подсекции, таблица на стъпките и работещи препратки",
     passed: recordProblems.length === 0,
     required: true,
     detail:
       recordProblems.length === 0
         ? recordFiles.length === 0
           ? "Няма records-B*.md; при липса на сесии и без отметната област „Да“ не се изисква."
-          : `Всички записи в ${recordFiles.join(", ")} имат четирите блока и препратка към сесия.`
+          : `Всички записи в ${recordFiles.join(", ")} имат официалните подсекции и вътрешни препратки.`
         : `Проблеми: ${recordProblems.join("; ")}.`,
   })
 
   const sectionProblems: string[] = []
   const sectionVName = "section-V.md"
   const sectionVText = await readText(path.join(base, sectionVName))
+  if (sectionVText !== undefined) {
+    if (!sectionVText.includes(SECTION_V_TITLE)) {
+      sectionProblems.push("section-V.md: липсва заглавие „Раздел В — Опис на доказателствата…“")
+    }
+    if (!sectionVText.includes(SECTION_V_TABLE_HEADER.join(" | "))) {
+      sectionProblems.push(
+        `section-V.md: липсва таблица „${SECTION_V_TABLE_HEADER.join(" | ")}“`,
+      )
+    }
+    if (!sectionVText.includes("Правила за попълване")) {
+      sectionProblems.push("section-V.md: липсва раздел „Правила за попълване“")
+    }
+    if (!sectionVText.includes("Проверка преди предаване")) {
+      sectionProblems.push("section-V.md: липсва раздел „Проверка преди предаване“")
+    }
+    for (const item of SECTION_V_CHECKLIST) {
+      if (!sectionVText.includes(item)) {
+        sectionProblems.push(`section-V.md: липсва точка „${item}“`)
+      }
+    }
+  }
   let pathTable: { present: boolean; paths: string[] } = { present: false, paths: [] }
   if (sectionVText !== undefined) pathTable = parsePathTable(sectionVText)
   if (!pathTable.present) {
@@ -809,15 +879,15 @@ export async function runCheck(
   }
   items.push({
     id: "section-c",
-    title: "Раздел В: относителни пътища в Раздел V",
+    title: "Раздел В: опис В01–В06, правила и работещи относителни пътища",
     passed: sectionProblems.length === 0,
     required: true,
     detail:
       sectionProblems.length === 0
         ? pathTable.present && pathTable.paths.length > 0
-          ? `Всички ${pathTable.paths.length} пътя от Раздел V са валидни спрямо директорията за експорт.`
+          ? `Всички ${pathTable.paths.length} пътя от Раздел В са валидни спрямо директорията за експорт.`
           : "Няма таблица с относителни пътища; при липса на сесии не се изисква."
-        : `Счупени препратки: ${sectionProblems.join("; ")}.`,
+        : `Проблеми в Раздел В: ${sectionProblems.join("; ")}.`,
   })
 
   const evidenceProblems: string[] = []
