@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
+import type { SessionSource } from "./adapter.ts"
 
 export type PluginContext = Plugin.Context
 
@@ -121,7 +122,7 @@ export interface SessionSummary {
   directory?: string
   time?: { created?: number; updated?: number }
   version?: string
-  source?: "session_v2" | "session" | "api" | "db"
+  source?: SessionSource
   location?: { directory?: string }
 }
 

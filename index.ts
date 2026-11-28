@@ -574,3 +574,9 @@ export default Plugin.define({
     }
   },
 })
+
+export { antigravityAdapter, createAntigravityAdapter } from "./antigravity-adapter.ts"
+export type {
+  AntigravityAdapter,
+  AntigravityAdapterOptions,
+} from "./antigravity-adapter.ts"

@@ -9,9 +9,11 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "export:antigravity": "node scripts/antigravity-export.ts"
   },
   "files": [
+    "scripts/",
     "index.ts",
     "config.ts",
     "types.ts",
@@ -19,6 +21,7 @@
     "db.ts",
     "adapter.ts",
     "opencode-adapter.ts",
+    "antigravity-adapter.ts",
     "export.ts",
     "check.ts",
     "redact.ts",

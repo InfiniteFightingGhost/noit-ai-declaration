@@ -1,7 +1,7 @@
 import { opencodeAdapter } from "./opencode-adapter.ts"
 
 /** Where a session row came from. "db" is the generic fallback used by backfill. */
-export type SessionSource = "session_v2" | "session" | "api" | "db"
+export type SessionSource = "session_v2" | "session" | "api" | "db" | "antigravity"
 
 /** The session metadata the core needs, independent of the harness storage. */
 export interface SessionMeta {
