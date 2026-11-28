@@ -3,6 +3,9 @@ node_modules/
 
 # Local NOIT capture data — never commit
 .noit/
+# Exception: synthetic .noit/ fixtures used by the golden export test
+!tests/fixtures/**/.noit/
+!tests/fixtures/**/.noit/**
 
 # Logs
 *.log
