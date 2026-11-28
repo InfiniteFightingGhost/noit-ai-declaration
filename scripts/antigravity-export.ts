@@ -6,7 +6,7 @@ import { runBackfill } from "../backfill.ts"
 import { loadConfig } from "../config.ts"
 import { runExport } from "../export.ts"
 import { normalizeDirectory } from "../db.ts"
-import type { PluginContext } from "../types.ts"
+import { makeStandaloneContext } from "./standalone-context.ts"
 
 interface Args {
   root: string
@@ -86,40 +86,6 @@ function parseArgs(argv: string[]): Args {
   return args
 }
 
-/**
- * A minimal stand-in for the plugin context. The backfill/export core only
- * reads storage, location, session and vcs; the adapter itself is fully
- * independent of the opencode host.
- */
-function makeContext(directory: string): PluginContext {
-  const storage = new Map<string, unknown>()
-  const projectId = `antigravity:${normalizeDirectory(directory)}`
-  const context = {
-    location: {
-      directory,
-      project: { id: projectId, directory, canonical: directory },
-    },
-    app: { version: "antigravity-standalone" },
-    storage: {
-      get: async (key: string) => storage.get(key),
-      set: async (key: string, value: unknown) => {
-        storage.set(key, value)
-      },
-      remove: async (key: string) => {
-        storage.delete(key)
-      },
-      scan: async () => ({ entries: [] }),
-    },
-    vcs: {
-      diff: async () => {
-        throw new Error("VCS is unavailable in the standalone exporter")
-      },
-    },
-    session: {},
-  }
-  return context as unknown as PluginContext
-}
-
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2))
   if (args.help) {
@@ -137,7 +103,10 @@ async function main(): Promise<void> {
   }
   registerAdapter(adapter)
 
-  const ctx = makeContext(args.directory)
+  const ctx = makeStandaloneContext(args.directory, {
+    idPrefix: "antigravity",
+    appVersion: "antigravity-standalone",
+  })
   const config = await loadConfig(ctx)
   if (args.attributionDirectory) {
     config.backfill.directory = args.attributionDirectory
