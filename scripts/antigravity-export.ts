@@ -12,6 +12,7 @@ interface Args {
   root: string
   directory: string
   attributionDirectory: string | undefined
+  excludeDirectories: string[]
   includeUnattributed: boolean
   force: boolean
   help: boolean
@@ -32,6 +33,8 @@ function usage(): string {
     "                             Directory whose sessions are selected. Defaults to",
     "                             --directory. Use this to export a real project's",
     "                             sessions into a separate output directory.",
+    "  --exclude-directory <path> Drop sessions whose transcript mentions this",
+    "                             directory. Repeatable.",
     "  --include-unattributed     Also attribute sessions with no workspace signal",
     "  --force                    Re-import sessions already recorded in .noit",
     "  --help                     Show this help",
@@ -43,6 +46,7 @@ function parseArgs(argv: string[]): Args {
     root: process.env.NOIT_ANTIGRAVITY_ROOT ?? path.join(os.homedir(), ".gemini", "antigravity"),
     directory: process.cwd(),
     attributionDirectory: undefined,
+    excludeDirectories: [],
     includeUnattributed: false,
     force: false,
     help: false,
@@ -69,6 +73,11 @@ function parseArgs(argv: string[]): Args {
       const value = argv[i + 1]
       if (!value) throw new Error("--attribution-directory requires a value")
       args.attributionDirectory = path.resolve(value)
+      i += 1
+    } else if (arg === "--exclude-directory") {
+      const value = argv[i + 1]
+      if (!value) throw new Error("--exclude-directory requires a value")
+      args.excludeDirectories.push(path.resolve(value))
       i += 1
     } else {
       throw new Error(`Unknown argument: ${arg}`)
@@ -121,6 +130,7 @@ async function main(): Promise<void> {
   const adapter = createAntigravityAdapter({
     root: args.root,
     includeUnattributed: args.includeUnattributed,
+    excludeDirectories: args.excludeDirectories,
   })
   if (!adapter.detect()) {
     throw new Error(`No Antigravity brain directory found under ${args.root}`)

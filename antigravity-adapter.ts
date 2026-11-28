@@ -46,6 +46,11 @@ export interface AntigravityAdapterOptions {
   root?: string | string[]
   /** When true, sessions with no attribution are assigned to the requested directory. */
   includeUnattributed?: boolean
+  /**
+   * Directories whose sessions are never attributed. A transcript that mentions
+   * one of these paths, or its basename as a path component, is left unattributed.
+   */
+  excludeDirectories?: string[]
 }
 
 export interface AntigravityAdapter extends HarnessAdapter {
@@ -622,6 +627,27 @@ function containsDirectory(
 }
 
 /**
+ * True when the transcript mentions an excluded directory. Positive attribution
+ * text only: a checkpoint summary that mentions a foreign project as context
+ * should not drop a session that is otherwise about the requested directory.
+ * The absolute path is matched first; a relative reference such as
+ * `cd RegisterBasedVM` only names the basename, so the basename is matched as a
+ * path component too.
+ */
+function mentionsExcludedDirectory(
+  records: AntigravityRecord[],
+  directory: string,
+): boolean {
+  if (containsDirectory(records, directory)) return true
+  const target = normalizeDirectory(directory)
+  const base = target.slice(target.lastIndexOf("/") + 1)
+  if (!base) return false
+  const text = normalizeDirectory(attributionText(records))
+  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return new RegExp(`(?<![\\w.-])${escaped}(?![\\w.-])`).test(text)
+}
+
+/**
  * True when the negative attribution text mentions an absolute path that is
  * neither the requested directory nor a parent/subpath of it. The path does not
  * have to be present in the CLI history index.
@@ -770,6 +796,7 @@ function buildMeta(
   history: Map<string, string>,
   requestedDirectory: string | undefined,
   includeUnattributed: boolean,
+  excludeDirectories: string[],
 ): SessionMeta {
   const ordered = [...session.records].sort(compareRecords)
   const firstUser = ordered.find(
@@ -794,6 +821,17 @@ function buildMeta(
   }
   const time = created <= updated ? { created, updated } : undefined
   const historyWorkspace = history.get(session.id)
+
+  if (excludeDirectories.some((directory) => mentionsExcludedDirectory(session.records, directory))) {
+    return {
+      id: session.id,
+      title,
+      directory: "",
+      projectID: "antigravity:unattributed",
+      time,
+      source: "antigravity",
+    }
+  }
 
   if (requestedDirectory === undefined) {
     const attributed = historyWorkspace
@@ -861,6 +899,7 @@ export function createAntigravityAdapter(
 ): AntigravityAdapter {
   const roots = resolveRoots(options.root)
   const includeUnattributed = options.includeUnattributed ?? false
+  const excludeDirectories = options.excludeDirectories ?? []
   const debug = emptyDebug()
   const cache = new Map<string, CachedSession>()
   let historyIndexPromise: Promise<Map<string, string>> | undefined
@@ -931,7 +970,7 @@ export function createAntigravityAdapter(
           const session = await loadSession(id)
           if (!session) continue
           seen.add(id)
-          out.push(buildMeta(session, history, directory, includeUnattributed))
+          out.push(buildMeta(session, history, directory, includeUnattributed, excludeDirectories))
         }
       }
       return out
@@ -945,7 +984,7 @@ export function createAntigravityAdapter(
       const session = await loadSession(sessionId)
       if (!session) return undefined
       const history = await historyIndex()
-      return buildMeta(session, history, undefined, false)
+      return buildMeta(session, history, undefined, false, excludeDirectories)
     },
     async readSession(sessionId): Promise<SessionPayload> {
       const session = await loadSession(sessionId)

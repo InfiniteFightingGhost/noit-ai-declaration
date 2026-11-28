@@ -753,6 +753,58 @@ describe("createAntigravityAdapter", () => {
     }
   })
 
+  it("excludes sessions whose transcript mentions an excluded directory", async () => {
+    const history = [
+      JSON.stringify({ conversationId: SESSION_ONE, workspace: "/home/andy/Projects/Example" }),
+      JSON.stringify({ conversationId: SESSION_TWO, workspace: "/home/andy/Projects/Example" }),
+      JSON.stringify({ conversationId: SESSION_THREE, workspace: "/home/andy/Projects/Example" }),
+    ].join("\n")
+    const temp = await makeRoot(
+      {
+        [SESSION_ONE]:
+          JSON.stringify({
+            step_index: 1,
+            source: "USER_EXPLICIT",
+            type: "USER_INPUT",
+            content: "cd /home/andy/Projects/Example && cd /home/andy/Projects/Other",
+          }) + "\n",
+        [SESSION_TWO]:
+          JSON.stringify({
+            step_index: 1,
+            source: "USER_EXPLICIT",
+            type: "USER_INPUT",
+            content: "cd Other && ls",
+          }) + "\n",
+        [SESSION_THREE]:
+          JSON.stringify({
+            step_index: 1,
+            source: "USER_EXPLICIT",
+            type: "USER_INPUT",
+            content: "working in /home/andy/Projects/Example",
+          }) + "\n",
+      },
+      history,
+    )
+    try {
+      const plain = createAntigravityAdapter({ root: temp.root })
+      const plainSessions = await plain.listSessions(undefined, "/home/andy/Projects/Example")
+      const plainById = new Map(plainSessions.map((session) => [session.id, session]))
+      expect(plainById.get(SESSION_ONE)?.projectID).toBe("antigravity:/home/andy/projects/example")
+
+      const adapter = createAntigravityAdapter({
+        root: temp.root,
+        excludeDirectories: ["/home/andy/Projects/Other"],
+      })
+      const sessions = await adapter.listSessions(undefined, "/home/andy/Projects/Example")
+      const byId = new Map(sessions.map((session) => [session.id, session]))
+      expect(byId.get(SESSION_ONE)?.projectID).toBe("antigravity:unattributed")
+      expect(byId.get(SESSION_TWO)?.projectID).toBe("antigravity:unattributed")
+      expect(byId.get(SESSION_THREE)?.projectID).toBe("antigravity:/home/andy/projects/example")
+    } finally {
+      await temp.cleanup()
+    }
+  })
+
   const isRoot = typeof process.getuid === "function" && process.getuid() === 0
 
   it.skipIf(isRoot)("skips an unreadable transcript and keeps the rest of the root", async () => {
