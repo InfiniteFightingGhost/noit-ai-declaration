@@ -5,19 +5,12 @@
 - Генерирано: 2025-01-01T00:00:00.000Z
 - Плъгин: noit-ai-declaration@0.1.0 (opencode 0.0.0-test)
 
-## Дневник на инструментите
+## запис Б01
 
-- [завършен] bash (ses_abc123): {"command":"npm test"}
-- [завършен] bash (ses_abc123): {"command":"npm run build"}
+- [Пълни входни данни](./B01.txt)
+- Сесии: ses_abc123
 
-## Test Session One (ses_abc123)
+## запис Б02
 
-- [пълен запис](../../../raw/sessions/ses_abc123.jsonl)
-
-- bash: {"command":"npm test"}
-
-## Test Session Two (ses_def456)
-
-- [пълен запис](../../../raw/sessions/ses_def456.jsonl)
-
-- неприложимо: няма записани инструменти.
+- [Пълни входни данни](./B02.txt)
+- Сесии: ses_def456

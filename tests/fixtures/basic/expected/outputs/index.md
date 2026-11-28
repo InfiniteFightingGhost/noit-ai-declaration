@@ -5,14 +5,12 @@
 - Генерирано: 2025-01-01T00:00:00.000Z
 - Плъгин: noit-ai-declaration@0.1.0 (opencode 0.0.0-test)
 
-## Test Session One (ses_abc123)
+## запис Б01
 
-- [пълен запис](../../../raw/sessions/ses_abc123.jsonl)
+- [Пълни отговори](./B01.txt)
+- Сесии: ses_abc123
 
-- I will help you test the export pipeline.
+## запис Б02
 
-## Test Session Two (ses_def456)
-
-- [пълен запис](../../../raw/sessions/ses_def456.jsonl)
-
-- Running the tests.
+- [Пълни отговори](./B02.txt)
+- Сесии: ses_def456

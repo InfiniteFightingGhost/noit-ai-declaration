@@ -1,0 +1,12 @@
+# Отговори — запис Б01
+
+- Проект: Test Project
+- Директория: /tmp/noit-golden-test
+- Генерирано: 2025-01-01T00:00:00.000Z
+- Плъгин: noit-ai-declaration@0.1.0 (opencode 0.0.0-test)
+
+## Сесия ses_abc123 — Test Session One
+
+### Отговор 1
+
+I will help you test the export pipeline.
